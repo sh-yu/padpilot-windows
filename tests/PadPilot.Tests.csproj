@@ -7,5 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../PadPilot/Input.cs" Link="Input.cs" />
+    <Compile Include="../PadPilot/Actions.cs" Link="Actions.cs" />
+    <Compile Include="../PadPilot/Profiles.cs" Link="Profiles.cs" />
+    <Compile Include="../PadPilot/SettingsJson.cs" Link="SettingsJson.cs" />
   </ItemGroup>
 </Project>

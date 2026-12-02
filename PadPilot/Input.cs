@@ -11,46 +11,27 @@ internal enum Button : uint
     LT = 0x10000, RT = 0x20000
 }
 
-internal enum ActionKey
-{
-    None, LeftClick, RightClick, MiddleClick, Enter, Escape, Tab, Space, Backspace,
-    Up, Down, Left, Right, PageUp, PageDown, Home, End, Shift, Ctrl, Alt, Windows,
-    VolumeUp, VolumeDown, Mute, PlayPause, PreviousTrack, NextTrack, OnScreenKeyboard
-}
-
 internal readonly record struct Mapping(Button Button, string Label, ActionKey Default);
 
-internal sealed record Settings
+internal readonly record struct PadState(Button Buttons, short LX, short LY, short RX, short RY, byte LT = 0, byte RT = 0)
 {
-    public int PointerSpeed { get; init; } = 1300;
-    public int ScrollSpeed { get; init; } = 14;
-    public int Deadzone { get; init; } = 22;
-    public bool PauseInFullscreen { get; init; }
-    public bool StartWithWindows { get; init; }
-    public Dictionary<Button, ActionKey> Bindings { get; init; } = [];
-
-    public static readonly Mapping[] Mappings =
-    [
-        new(Button.A, "A", ActionKey.LeftClick), new(Button.B, "B", ActionKey.RightClick),
-        new(Button.X, "X", ActionKey.MiddleClick), new(Button.Y, "Y", ActionKey.Escape),
-        new(Button.LB, "LB", ActionKey.Backspace), new(Button.RB, "RB", ActionKey.Enter),
-        new(Button.LT, "LT", ActionKey.VolumeDown), new(Button.RT, "RT", ActionKey.VolumeUp),
-        new(Button.Up, "방향 패드 ↑", ActionKey.Up), new(Button.Down, "방향 패드 ↓", ActionKey.Down),
-        new(Button.Left, "방향 패드 ←", ActionKey.Left), new(Button.Right, "방향 패드 →", ActionKey.Right),
-        new(Button.View, "보기", ActionKey.Tab), new(Button.Menu, "메뉴", ActionKey.PlayPause)
-    ];
-
-    public ActionKey Binding(Mapping mapping) => Bindings.GetValueOrDefault(mapping.Button, mapping.Default);
+    public Button DigitalButtons(int threshold, Button previous = 0)
+    {
+        var buttons = Buttons;
+        if (LT >= threshold - ((previous & Button.LT) != 0 ? 8 : 0))
+            buttons |= Button.LT;
+        if (RT >= threshold - ((previous & Button.RT) != 0 ? 8 : 0))
+            buttons |= Button.RT;
+        return buttons;
+    }
 }
-
-internal readonly record struct PadState(Button Buttons, short LX, short LY, short RX, short RY);
 
 internal interface IDesktopInput
 {
     bool Set(ActionKey action, bool down);
     bool Tap(ActionKey action);
     void Move(int x, int y);
-    void Scroll(int horizontal, int vertical);
+    void Scroll(int horizontalDelta, int verticalDelta);
 }
 
 internal sealed class InputEngine(IDesktopInput desktop)
@@ -59,7 +40,10 @@ internal sealed class InputEngine(IDesktopInput desktop)
     private readonly HashSet<ActionKey> held = [];
     private readonly HashSet<ActionKey> desired = [];
     private readonly HashSet<ActionKey> taps = [];
+    private readonly double[] buttonTime = new double[Profile.Mappings.Length];
+    private readonly double[] repeatAfter = new double[Profile.Mappings.Length];
     private Button previous;
+    private Button longFired;
     private bool armed;
     private bool chordAllowed;
     private Vector2 pointerRemainder;
@@ -79,38 +63,28 @@ internal sealed class InputEngine(IDesktopInput desktop)
         return requested;
     }
 
-    public void Update(PadState pad, Settings settings, double seconds)
+    public void Update(PadState pad, Profile profile, double seconds)
     {
-        var left = Stick(pad.LX, pad.LY, settings.Deadzone);
-        var right = Stick(pad.RX, pad.RY, settings.Deadzone);
+        var left = Stick(pad.LX, pad.LY, profile.PointerDeadzone, profile.PointerCurve);
+        var right = Stick(profile.HorizontalScroll ? pad.RX : (short)0, pad.RY, profile.ScrollDeadzone, profile.ScrollCurve);
+        var buttons = pad.DigitalButtons(profile.TriggerThreshold, previous);
 
         if (!armed)
         {
             ReleaseAll();
-            armed = held.Count == 0 && pad.Buttons == 0 && left == Vector2.Zero && right == Vector2.Zero;
+            armed = held.Count == 0 && buttons == 0 && left == Vector2.Zero && right == Vector2.Zero;
             return;
         }
 
         desired.Clear();
         taps.Clear();
-        foreach (var mapping in Settings.Mappings)
+        for (var index = 0; index < Profile.Mappings.Length; index++)
         {
-            if ((pad.Buttons & mapping.Button) == 0)
-                continue;
-
-            var action = settings.Binding(mapping);
-            if (action == ActionKey.None)
-                continue;
-
-            if (action is >= ActionKey.VolumeUp and <= ActionKey.OnScreenKeyboard)
-            {
-                if ((previous & mapping.Button) == 0)
-                    taps.Add(action);
-            }
-            else
-            {
-                desired.Add(action);
-            }
+            var mapping = Profile.Mappings[index];
+            var down = (buttons & mapping.Button) != 0;
+            var wasDown = (previous & mapping.Button) != 0;
+            if (down || wasDown)
+                ReadBinding(index, mapping.Button, profile.BindingFor(mapping), profile, down, wasDown, seconds * 1000);
         }
 
         ReleaseUndesired(modifiers: false);
@@ -122,22 +96,71 @@ internal sealed class InputEngine(IDesktopInput desktop)
             if (!held.Contains(action) && !desktop.Tap(action))
                 held.Add(action);
         }
-        previous = pad.Buttons;
+        previous = buttons;
 
         var elapsed = (float)Math.Clamp(seconds, 0, 0.05);
-        var pointer = Integrate(left * new Vector2(1, -1), settings.PointerSpeed * elapsed, ref pointerRemainder);
+        var speed = (buttons & Button.LeftStick) != 0 ? profile.PointerSpeed * (profile.PrecisionPercent / 100f) : profile.PointerSpeed;
+        var pointer = Integrate(left * new Vector2(1, profile.InvertPointerY ? 1 : -1), speed * elapsed, ref pointerRemainder);
         if (pointer != (0, 0))
             desktop.Move(pointer.X, pointer.Y);
 
-        var scroll = Integrate(right, settings.ScrollSpeed * elapsed, ref scrollRemainder);
+        var quantum = profile.FineScroll ? 15 : 120;
+        var scroll = Integrate(right * new Vector2(1, profile.InvertScrollY ? -1 : 1),
+            profile.ScrollSpeed * 120f / quantum * elapsed, ref scrollRemainder);
         if (scroll != (0, 0))
-            desktop.Scroll(scroll.X, scroll.Y);
+            desktop.Scroll(scroll.X * quantum, scroll.Y * quantum);
+    }
+
+    private void ReadBinding(int index, Button button, Binding binding, Profile profile, bool down, bool wasDown, double milliseconds)
+    {
+        if (down && !wasDown)
+        {
+            buttonTime[index] = 0;
+            repeatAfter[index] = profile.RepeatDelayMs;
+            longFired &= ~button;
+        }
+        else if (down)
+        {
+            buttonTime[index] += milliseconds;
+        }
+
+        if (binding.LongAction != ActionKey.None)
+        {
+            if (down && (longFired & button) == 0 && buttonTime[index] >= profile.LongPressMs)
+            {
+                taps.Add(binding.LongAction);
+                longFired |= button;
+            }
+            else if (!down && (longFired & button) == 0 && binding.Action != ActionKey.None)
+            {
+                taps.Add(binding.Action);
+            }
+            return;
+        }
+
+        if (!down || binding.Action == ActionKey.None)
+            return;
+        if (binding.Mode == ButtonMode.Hold && !Actions.PressOnly(binding.Action))
+        {
+            desired.Add(binding.Action);
+            return;
+        }
+        if (!wasDown)
+        {
+            taps.Add(binding.Action);
+            return;
+        }
+        if (binding.Mode == ButtonMode.Repeat && Actions.CanRepeat(binding.Action) && buttonTime[index] >= repeatAfter[index])
+        {
+            taps.Add(binding.Action);
+            repeatAfter[index] = buttonTime[index] + profile.RepeatIntervalMs;
+        }
     }
 
     public void Suspend()
     {
         ReleaseAll();
-        previous = 0;
+        previous = longFired = 0;
         armed = false;
         pointerRemainder = scrollRemainder = Vector2.Zero;
     }
@@ -169,7 +192,7 @@ internal sealed class InputEngine(IDesktopInput desktop)
 
     private static bool IsModifier(ActionKey action) => action is >= ActionKey.Shift and <= ActionKey.Windows;
 
-    private static Vector2 Stick(short x, short y, int deadzone)
+    private static Vector2 Stick(short x, short y, int deadzone, Curve curve)
     {
         var value = new Vector2(x / (x < 0 ? 32768f : 32767f), y / (y < 0 ? 32768f : 32767f));
         var length = value.Length();
@@ -178,7 +201,13 @@ internal sealed class InputEngine(IDesktopInput desktop)
             return Vector2.Zero;
 
         var magnitude = (Math.Min(1, length) - cutoff) / (1 - cutoff);
-        return value / length * (magnitude * magnitude);
+        var speed = curve switch
+        {
+            Curve.Linear => magnitude,
+            Curve.Precise => magnitude * magnitude * magnitude,
+            _ => magnitude * magnitude
+        };
+        return value / length * speed;
     }
 
     private static (int X, int Y) Integrate(Vector2 value, float scale, ref Vector2 remainder)

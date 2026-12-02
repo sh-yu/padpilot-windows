@@ -12,12 +12,8 @@ internal static class Gamepad
         if (XInputGetState((uint)slot, out var state) != 0)
             return false;
 
-        var buttons = (Button)(state.Buttons & 0xF3FF);
-        if (state.LeftTrigger >= 30)
-            buttons |= Button.LT;
-        if (state.RightTrigger >= 30)
-            buttons |= Button.RT;
-        pad = new(buttons, state.LX, state.LY, state.RX, state.RY);
+        pad = new((Button)(state.Buttons & 0xF3FF), state.LX, state.LY, state.RX, state.RY,
+            state.LeftTrigger, state.RightTrigger);
         return true;
     }
 
@@ -42,44 +38,147 @@ internal sealed class WindowsInput : IDesktopInput
     private const uint Wheel = 0x0800;
     private const uint HorizontalWheel = 0x1000;
     private static readonly int InputSize = Marshal.SizeOf<Input>();
-    private readonly Input[] pair = new Input[2];
+    private readonly Input[] batch = new Input[6];
+    private readonly Dictionary<ActionKey, Input[]> pendingReleases = [];
     private readonly Input[] single = new Input[1];
 
     public void Move(int x, int y) => Send(Mouse(MoveRelative, x, y));
 
-    public void Scroll(int horizontal, int vertical)
+    public void Scroll(int horizontalDelta, int verticalDelta)
     {
-        if (vertical != 0)
-            Send(Mouse(Wheel, data: 120 * vertical));
-        if (horizontal != 0)
-            Send(Mouse(HorizontalWheel, data: 120 * horizontal));
+        if (verticalDelta != 0)
+            Send(Mouse(Wheel, data: verticalDelta));
+        if (horizontalDelta != 0)
+            Send(Mouse(HorizontalWheel, data: horizontalDelta));
     }
 
-    public bool Set(ActionKey action, bool down) => Send(Event(action, down));
+    public bool Set(ActionKey action, bool down)
+    {
+        if (down)
+            return Send(Event(action, true));
+        if (!pendingReleases.TryGetValue(action, out var remaining))
+            return action >= ActionKey.OnScreenKeyboard || Send(Event(action, false));
 
-    // An incomplete pair can leave a key held. Let the engine retry its release.
+        var released = (int)SendInput((uint)remaining.Length, remaining, InputSize);
+        if (released < remaining.Length)
+        {
+            pendingReleases[action] = remaining[released..];
+            return false;
+        }
+
+        pendingReleases.Remove(action);
+        return true;
+    }
+
     public bool Tap(ActionKey action)
     {
-        if (action == ActionKey.OnScreenKeyboard)
+        if (action is ActionKey.OnScreenKeyboard or ActionKey.AddressAndKeyboard)
         {
-            try
-            {
-                using var keyboard = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "osk.exe"))
-                {
-                    UseShellExecute = true
-                });
-            }
-            catch (System.ComponentModel.Win32Exception error)
-            {
-                System.Media.SystemSounds.Exclamation.Play();
-                Debug.WriteLine(error.Message);
-            }
+            if (action == ActionKey.AddressAndKeyboard && !Shortcut(action, 0x4C, Control))
+                return false;
+
+            OpenKeyboard();
             return true;
         }
 
-        pair[0] = Event(action, true);
-        pair[1] = Event(action, false);
-        return SendInput(2, pair, InputSize) != 1;
+        if (action is ActionKey.ScrollUp or ActionKey.ScrollDown)
+        {
+            Scroll(0, action == ActionKey.ScrollUp ? 120 : -120);
+            return true;
+        }
+
+        var (key, modifiers, extended) = action switch
+        {
+            ActionKey.WebBack => (0x25, Alt, true),
+            ActionKey.WebForward => (0x27, Alt, true),
+            ActionKey.AddressBar => (0x4C, Control, false),
+            ActionKey.PreviousTab => (0x21, Control, true),
+            ActionKey.NextTab => (0x22, Control, true),
+            ActionKey.NewTab => (0x54, Control, false),
+            ActionKey.CloseTab => (0x57, Control, false),
+            ActionKey.ReopenTab => (0x54, Control | Shift, false),
+            ActionKey.FindOnPage => (0x46, Control, false),
+            ActionKey.Reload => (0x74, 0, false),
+            ActionKey.ZoomIn => (0x6B, Control, false),
+            ActionKey.ZoomOut => (0x6D, Control, false),
+            ActionKey.ZoomReset => (0x30, Control, false),
+            ActionKey.Bookmark => (0x44, Control, false),
+            ActionKey.Downloads => (0x4A, Control, false),
+            ActionKey.History => (0x48, Control, false),
+            ActionKey.PageTop => (0x24, Control, true),
+            ActionKey.PageBottom => (0x23, Control, true),
+            ActionKey.Copy => (0x43, Control, false),
+            ActionKey.Paste => (0x56, Control, false),
+            ActionKey.SelectAll => (0x41, Control, false),
+            _ => (0, 0, false)
+        };
+        if (key != 0)
+            return Shortcut(action, key, modifiers, extended);
+
+        batch[0] = Event(action, true);
+        batch[1] = Event(action, false);
+        return SendInput(2, batch, InputSize) != 1;
+    }
+
+    private const int Control = 1;
+    private const int Shift = 2;
+    private const int Alt = 4;
+    private static readonly (int Flag, int Key, int LeftKey)[] ModifierKeys =
+        [(Control, 0x11, 0xA2), (Shift, 0x10, 0xA0), (Alt, 0x12, 0xA4)];
+
+    private bool Shortcut(ActionKey action, int key, int modifiers, bool extended = false)
+    {
+        Span<int> pressed = stackalloc int[2];
+        var count = 0;
+        foreach (var (flag, generic, left) in ModifierKeys)
+        {
+            var alreadyDown = GetAsyncKeyState(generic) < 0;
+            if ((modifiers & flag) != 0)
+            {
+                if (!alreadyDown)
+                    pressed[count++] = left;
+            }
+            else if (alreadyDown)
+            {
+                return true;
+            }
+        }
+        if (GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0 || GetAsyncKeyState(key) < 0)
+            return true;
+
+        for (var index = 0; index < count; index++)
+            batch[index] = KeyEvent(pressed[index], extended: false, down: true);
+        batch[count] = KeyEvent(key, extended, down: true);
+        batch[count + 1] = KeyEvent(key, extended, down: false);
+        for (var index = 0; index < count; index++)
+            batch[count + 2 + index] = KeyEvent(pressed[count - index - 1], extended: false, down: false);
+
+        var length = (count + 1) * 2;
+        var sent = (int)SendInput((uint)length, batch, InputSize);
+        var releaseStart = Math.Max(sent, length - sent);
+        if (releaseStart < length)
+        {
+            pendingReleases[action] = batch[releaseStart..length];
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void OpenKeyboard()
+    {
+        try
+        {
+            using var keyboard = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "osk.exe"))
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            System.Media.SystemSounds.Exclamation.Play();
+            Debug.WriteLine(error.Message);
+        }
     }
 
     private bool Send(Input input)
@@ -117,19 +216,21 @@ internal sealed class WindowsInput : IDesktopInput
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
 
-        return new Input
-        {
-            Type = 1,
-            Data = new InputData
-            {
-                Keyboard = new KeyboardInput
-                {
-                    VirtualKey = (ushort)key,
-                    Flags = (down ? 0 : KeyUp) | (extended ? ExtendedKey : 0)
-                }
-            }
-        };
+        return KeyEvent(key, extended, down);
     }
+
+    private static Input KeyEvent(int key, bool extended, bool down) => new()
+    {
+        Type = 1,
+        Data = new InputData
+        {
+            Keyboard = new KeyboardInput
+            {
+                VirtualKey = (ushort)key,
+                Flags = (down ? 0 : KeyUp) | (extended ? ExtendedKey : 0)
+            }
+        }
+    };
 
     private static Input Mouse(uint flags, int x = 0, int y = 0, int data = 0) => new()
     {
@@ -138,6 +239,9 @@ internal sealed class WindowsInput : IDesktopInput
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint SendInput(uint count, [In] Input[] inputs, int size);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern short GetAsyncKeyState(int virtualKey);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Input
@@ -172,9 +276,30 @@ internal sealed class WindowsInput : IDesktopInput
 
 internal static class ForegroundWindow
 {
-    public static bool IsFullscreen()
+    public static (nint Window, uint ProcessId) Get()
     {
         var window = GetForegroundWindow();
+        GetWindowThreadProcessId(window, out var processId);
+        return (window, processId);
+    }
+
+    public static string? Executable(uint processId)
+    {
+        if (processId == 0)
+            return null;
+        try
+        {
+            using var process = Process.GetProcessById((int)processId);
+            return process.ProcessName + ".exe";
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    public static bool IsFullscreen(nint window)
+    {
         if (window == 0 || window == GetShellWindow())
             return false;
 
@@ -198,6 +323,7 @@ internal static class ForegroundWindow
 
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", ExactSpelling = true)] private static extern nint GetShellWindow();
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool IsZoomed(nint window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern int GetWindowLongW(nint window, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]

@@ -2,7 +2,7 @@ using PadPilot;
 
 var desktop = new RecordingInput();
 var engine = new InputEngine(desktop);
-var settings = new Settings();
+var settings = Profile.Desktop();
 var neutral = default(PadState);
 var click = neutral with { Buttons = Button.A };
 
@@ -47,14 +47,14 @@ engine.Update(neutral, settings, 0.015);
 engine.Update(media, settings, 0.015);
 Check(desktop.Taps.Count == 2, "A new trigger press must fire again");
 
-var shared = settings with { Bindings = new() { [Button.B] = ActionKey.LeftClick } };
+var shared = settings with { Bindings = new() { [Button.B] = Binding.For(ActionKey.LeftClick) } };
 engine.Update(neutral with { Buttons = Button.A | Button.B }, shared, 0.015);
 engine.Update(neutral with { Buttons = Button.B }, shared, 0.015);
 Check(desktop.Held.SetEquals([ActionKey.LeftClick]), "A shared binding must stay held until both buttons release");
 engine.ResetController();
 Check(desktop.Held.Count == 0, "Disconnecting must release all held input");
 
-var shortcut = settings with { Bindings = new() { [Button.View] = ActionKey.Ctrl } };
+var shortcut = settings with { Bindings = new() { [Button.View] = Binding.For(ActionKey.Ctrl) } };
 engine.Update(neutral, shortcut, 0.015);
 desktop.Transitions.Clear();
 engine.Update(neutral with { Buttons = Button.A | Button.View }, shortcut, 0.015);
@@ -64,6 +64,92 @@ Check(desktop.Transitions.SequenceEqual([
 ]), "Modifiers must wrap other actions pressed and released in the same poll");
 
 Console.WriteLine("Passed: neutral gate, drag, release retry, pause chord, disconnect, deadzone, wheel, media taps, shared bindings and modifiers.");
+
+var web = Profile.Web();
+desktop = new RecordingInput();
+engine = new InputEngine(desktop);
+engine.Update(neutral, web, 0.015);
+
+var address = neutral with { Buttons = Button.Y };
+engine.Update(address, web, 0.015);
+engine.Update(address, web, 0.15);
+Check(desktop.Taps.Count == 0, "The short action must wait for release");
+engine.Update(neutral, web, 0.015);
+Check(desktop.Taps.SequenceEqual([ActionKey.AddressBar]), "A short Y press must focus the address bar");
+desktop.Taps.Clear();
+engine.Update(address, web, 0.015);
+engine.Update(address, web, 0.45);
+engine.Update(address, web, 0.45);
+engine.Update(neutral, web, 0.015);
+Check(desktop.Taps.SequenceEqual([ActionKey.AddressAndKeyboard]), "A long Y press must open the address keyboard once");
+
+desktop.Taps.Clear();
+engine.Update(address, web, 0.015);
+engine.Suspend();
+engine.Update(address, settings, 0.015);
+engine.Update(neutral, settings, 0.015);
+Check(desktop.Taps.Count == 0, "Profile switching must cancel a pending short action");
+engine.Suspend();
+engine.Update(neutral, web, 0.015);
+
+var pageDown = neutral with { RT = 100 };
+engine.Update(pageDown, web, 0.015);
+engine.Update(pageDown, web, 0.30);
+Check(desktop.Taps.SequenceEqual([ActionKey.PageDown]), "Page repeat must respect the initial delay");
+engine.Update(pageDown, web, 0.10);
+engine.Update(pageDown, web, 0.10);
+Check(desktop.Taps.Count == 2, "Page repeat must respect the interval");
+engine.Update(pageDown, web, 0.05);
+Check(desktop.Taps.Count == 3, "The third page action must fire after the interval");
+engine.Update(neutral with { RT = 26 }, web, 0.015);
+engine.Update(pageDown, web, 0.015);
+Check(desktop.Taps.Count == 3, "A trigger within its release hysteresis must not restart repeat");
+
+engine.Update(neutral with { RX = 32767 }, web, 0.05);
+Check(desktop.Wheel == (0, 0), "The web preset must ignore purely horizontal stick input");
+engine.Update(neutral with { RY = 32767 }, web, 0.015);
+Check(desktop.Wheel is (0, > 0 and < 120), "Fine scroll must emit a sub-notch wheel delta");
+engine.Update(neutral with { RY = 32767 }, web with { InvertScrollY = true }, 0.05);
+Check(desktop.Wheel.Y < 0, "Inverting the right stick must invert vertical scrolling");
+
+desktop.Pointer = default;
+engine.Update(neutral with { LX = 32767 }, web, 0.025);
+var normal = desktop.Pointer.X;
+desktop.Pointer = default;
+engine.Update(neutral with { LX = 32767, Buttons = Button.LeftStick }, web, 0.025);
+Check(desktop.Pointer.X > 0 && desktop.Pointer.X < normal, "L3 precision must slow down the cursor");
+
+using var legacy = JsonStream("""
+    {
+      "PointerSpeed": 1234, "ScrollSpeed": 10, "Deadzone": 27,
+      "PauseInFullscreen": true, "StartWithWindows": true,
+      "Bindings": { "Y": "PlayPause", "RB": "RightClick" }
+    }
+    """);
+var migrated = SettingsJson.Read(legacy);
+var migratedDesktop = migrated.Choose("notepad.exe");
+Check(migrated.StartWithWindows && migratedDesktop is
+    { PointerSpeed: 1234, ScrollSpeed: 10, PointerDeadzone: 27, ScrollDeadzone: 27, PauseInFullscreen: true },
+    "Legacy startup, stick and fullscreen settings must migrate");
+Check(migratedDesktop.Bindings[Button.Y] == Binding.For(ActionKey.PlayPause) &&
+    migratedDesktop.Bindings[Button.RB] == Binding.For(ActionKey.RightClick), "Legacy bindings must retain their behavior");
+Check(migrated.Choose("CHROME.EXE").Id == Profile.WebId &&
+    migrated.Choose("firefox.exe", Profile.DesktopId).Id == Profile.DesktopId &&
+    (migrated with { AutoSwitch = false }).Choose("firefox.exe").Id == Profile.DesktopId,
+    "Browser association must be case-insensitive and respect manual and disabled modes");
+
+using var saved = JsonStream(SettingsJson.Write(migrated));
+var reloaded = SettingsJson.Read(saved);
+Check(reloaded.Choose("chrome.exe").Bindings[Button.Y] == web.Bindings[Button.Y], "Saved dual browser actions must reload");
+using var exported = JsonStream(SettingsJson.Write(web));
+var imported = SettingsJson.ReadProfile(exported);
+Check(imported.Applications.Contains("msedge.exe") && imported.Bindings[Button.RT].Mode == ButtonMode.Repeat,
+    "Export and import must retain app rules and button modes");
+
+Console.WriteLine("Passed: legacy and profile round trips, app selection, short/long actions, switch safety, repeat, trigger hysteresis, fine scroll and precision.");
+
+
+static MemoryStream JsonStream(string value) => new(System.Text.Encoding.UTF8.GetBytes(value));
 
 static void Check(bool passed, string message)
 {

@@ -32,6 +32,13 @@ internal sealed class PadPilotContext : ApplicationContext
     private readonly ContextMenuStrip menu = new();
     private readonly NotifyIcon tray;
     private readonly ToolStripMenuItem pauseItem;
+    private readonly ToolStripMenuItem profilesItem;
+    private Profile? activeProfile;
+    private Guid? manualProfile;
+    private nint foregroundWindow;
+    private uint foregroundProcess;
+    private string? foregroundExecutable;
+    private long previewAfter;
     private Settings settings = Preferences.Load();
     private long previousTick = Stopwatch.GetTimestamp();
     private long scanAfter;
@@ -52,6 +59,9 @@ internal sealed class PadPilotContext : ApplicationContext
         menu.Items.Add("설정 열기", null, (_, _) => ShowWindow());
         pauseItem = new ToolStripMenuItem("일시정지", null, (_, _) => Toggle());
         menu.Items.Add(pauseItem);
+        profilesItem = new ToolStripMenuItem("프로필");
+        profilesItem.DropDownOpening += (_, _) => PopulateProfiles();
+        menu.Items.Add(profilesItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("종료", null, (_, _) => ExitThread());
         tray = new NotifyIcon { Icon = icon, Text = "PadPilot", ContextMenuStrip = menu, Visible = true };
@@ -75,10 +85,22 @@ internal sealed class PadPilotContext : ApplicationContext
         var elapsed = Stopwatch.GetElapsedTime(previousTick, now).TotalSeconds;
         previousTick = now;
 
-        if (now >= fullscreenAfter)
+        var foreground = ForegroundWindow.Get();
+        if (foreground.ProcessId != foregroundProcess)
         {
+            foregroundProcess = foreground.ProcessId;
+            foregroundExecutable = ForegroundWindow.Executable(foregroundProcess);
+            activeProfile = ChangeProfile(settings.Choose(foregroundExecutable, manualProfile));
+            if (manualProfile is null && settings.AutoSwitch && foregroundExecutable is not null &&
+                activeProfile.Applications.Contains(foregroundExecutable, StringComparer.OrdinalIgnoreCase))
+                window.DisplayAutoSwitch(foregroundExecutable, activeProfile.Name);
+        }
+        activeProfile ??= settings.Choose(foregroundExecutable, manualProfile);
+        if (now >= fullscreenAfter || foregroundWindow != foreground.Window)
+        {
+            foregroundWindow = foreground.Window;
             fullscreenAfter = now + Stopwatch.Frequency / 5;
-            fullscreenPause = settings.PauseInFullscreen && !sessionPause && ForegroundWindow.IsFullscreen();
+            fullscreenPause = activeProfile.PauseInFullscreen && !sessionPause && ForegroundWindow.IsFullscreen(foregroundWindow);
         }
 
         var pad = default(PadState);
@@ -100,13 +122,20 @@ internal sealed class PadPilotContext : ApplicationContext
             }
         }
 
-        if (slot >= 0 && !sessionPause && engine.ToggleRequested(pad))
+        var preview = window.IsTesting;
+        if (slot >= 0 && !sessionPause && engine.ToggleRequested(pad) && !preview)
             Toggle();
 
-        if (slot < 0 || manualPause || fullscreenPause || sessionPause)
+        if (preview && now >= previewAfter)
+        {
+            previewAfter = now + Stopwatch.Frequency / 12;
+            window.Preview(slot >= 0 ? pad : (PadState?)null);
+        }
+
+        if (slot < 0 || manualPause || fullscreenPause || sessionPause || preview || !activeProfile.OutputsEnabled)
             engine.Suspend();
         else
-            engine.Update(pad, settings, elapsed);
+            engine.Update(pad, activeProfile, elapsed);
         UpdateStatus();
     }
 
@@ -129,8 +158,44 @@ internal sealed class PadPilotContext : ApplicationContext
     {
         Preferences.Save(updated, updated.StartWithWindows || settings.StartWithWindows);
         settings = updated;
-        fullscreenAfter = 0;
-        engine.Suspend();
+        if (!settings.Profiles.Any(profile => profile.Id == manualProfile))
+            manualProfile = null;
+        activeProfile = ChangeProfile(settings.Choose(foregroundExecutable, manualProfile));
+    }
+
+    private Profile ChangeProfile(Profile profile)
+    {
+        if (!ReferenceEquals(activeProfile, profile))
+        {
+            fullscreenAfter = 0;
+            engine.Suspend();
+        }
+        return profile;
+    }
+
+    private void PopulateProfiles()
+    {
+        foreach (var old in profilesItem.DropDownItems.Cast<ToolStripItem>().ToArray())
+            old.Dispose();
+        profilesItem.DropDownItems.Add(new ToolStripMenuItem("자동 / 기본 프로필", null, (_, _) => SetManualProfile(null))
+        {
+            Checked = manualProfile is null
+        });
+        profilesItem.DropDownItems.Add(new ToolStripSeparator());
+        foreach (var profile in settings.Profiles)
+        {
+            profilesItem.DropDownItems.Add(new ToolStripMenuItem(profile.Name, null, (_, _) => SetManualProfile(profile.Id))
+            {
+                Checked = manualProfile == profile.Id
+            });
+        }
+    }
+
+    private void SetManualProfile(Guid? profileId)
+    {
+        manualProfile = profileId;
+        activeProfile = ChangeProfile(settings.Choose(foregroundExecutable, manualProfile));
+        UpdateStatus();
     }
 
     private void UpdateStatus()
@@ -141,14 +206,18 @@ internal sealed class PadPilotContext : ApplicationContext
             (_, true, _, _) => "제어 일시정지",
             (_, _, true, _) => "전체 화면 · 자동 일시정지",
             (_, _, _, < 0) => "XInput 게임패드 연결 대기 중",
-            _ => $"게임패드 {slot + 1} 연결됨 · 제어 켜짐"
+            _ when window.IsTesting => "입력 테스트 중 · 출력 정지",
+            _ when activeProfile?.OutputsEnabled == false => "이 프로필은 입력을 보내지 않음",
+            _ => $"게임패드 {slot + 1} 연결됨"
         };
-        if (state == status)
+        var name = activeProfile?.Name ?? settings.Choose(null).Name;
+        var text = $"{state}  |  {(manualProfile is null ? "" : "수동 ")}{name}";
+        if (text == status)
             return;
-        status = state;
-        tray.Text = $"PadPilot · {state}";
+        status = text;
+        tray.Text = $"PadPilot · {text}";
         pauseItem.Text = manualPause ? "제어 켜기" : "일시정지";
-        window.DisplayStatus(state, manualPause);
+        window.DisplayStatus(text, manualPause);
     }
 
     private void SessionSwitched(object sender, SessionSwitchEventArgs e)
