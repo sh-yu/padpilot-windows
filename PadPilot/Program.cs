@@ -12,13 +12,56 @@ internal static class Program
         using var instance = new Mutex(true, @"Local\PadPilot.Instance.1", out var first);
         if (!first)
         {
-            openSettings.Set();
+            if (OlderBuildIsRunning())
+            {
+                MessageBox.Show(
+                    "이전 버전이 트레이에서 실행 중입니다.\n트레이 메뉴에서 이전 버전을 종료한 후 새 버전을 실행하세요.",
+                    "PadPilot 업데이트", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                openSettings.Set();
+            }
             return;
         }
 
         ApplicationConfiguration.Initialize();
         using var app = new PadPilotContext(openSettings, args.Contains("--tray", StringComparer.OrdinalIgnoreCase));
         Application.Run(app);
+    }
+
+    private static bool OlderBuildIsRunning()
+    {
+        var currentVersion = typeof(Program).Assembly.GetName().Version!;
+        using var currentProcess = Process.GetCurrentProcess();
+        var session = currentProcess.SessionId;
+        var processes = Process.GetProcessesByName("PadPilot");
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.Id == currentProcess.Id || process.SessionId != session)
+                        continue;
+
+                    var other = process.MainModule?.FileVersionInfo;
+                    if (other is not null && new Version(other.FileMajorPart, other.FileMinorPart,
+                        other.FileBuildPart, other.FilePrivatePart) < currentVersion)
+                        return true;
+                }
+                catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // The process can exit between enumeration and inspection.
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
     }
 }
 

@@ -19,7 +19,15 @@ internal static class Actions
         ActionKey.None or ActionKey.Shift or ActionKey.Ctrl or ActionKey.Alt or ActionKey.Windows or
         ActionKey.OnScreenKeyboard or ActionKey.AddressAndKeyboard or ActionKey.PadKeyboard or ActionKey.AddressAndPadKeyboard);
 
-    public static string Name(ActionKey action) => action switch
+    // Keep the old serialized values readable, but expose only the current actions.
+    public static ActionKey Current(ActionKey action) => action switch
+    {
+        ActionKey.OnScreenKeyboard => ActionKey.PadKeyboard,
+        ActionKey.AddressAndKeyboard => ActionKey.AddressAndPadKeyboard,
+        _ => action
+    };
+
+    public static string Name(ActionKey action) => Current(action) switch
     {
         ActionKey.None => "사용 안 함",
         ActionKey.LeftClick => "왼쪽 클릭",
@@ -37,7 +45,6 @@ internal static class Actions
         ActionKey.PlayPause => "재생 / 일시정지",
         ActionKey.PreviousTrack => "이전 트랙",
         ActionKey.NextTrack => "다음 트랙",
-        ActionKey.OnScreenKeyboard => "Windows 화상 키보드",
         ActionKey.WebBack => "뒤로 가기",
         ActionKey.WebForward => "앞으로 가기",
         ActionKey.AddressBar => "주소창 포커스",
@@ -59,7 +66,6 @@ internal static class Actions
         ActionKey.Copy => "복사",
         ActionKey.Paste => "붙여넣기",
         ActionKey.SelectAll => "모두 선택",
-        ActionKey.AddressAndKeyboard => "주소창 + Windows 키보드",
         ActionKey.PadKeyboard => "PadPilot 키보드",
         ActionKey.AddressAndPadKeyboard => "주소창 + PadPilot 키보드",
         ActionKey.ScrollUp => "위로 스크롤",

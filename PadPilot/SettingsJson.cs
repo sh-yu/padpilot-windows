@@ -24,12 +24,12 @@ internal static class SettingsJson
         if (settings is null)
             return new();
         if (!document.RootElement.TryGetProperty(nameof(Settings.WebPresetVersion), out var revision) ||
-            revision.ValueKind != JsonValueKind.Number || !revision.TryGetInt32(out var version) || version < 2)
+            revision.ValueKind != JsonValueKind.Number || !revision.TryGetInt32(out var version) || version < Settings.CurrentPresetVersion)
         {
             settings = settings with
             {
-                WebPresetVersion = 2,
-                Profiles = (settings.Profiles ?? []).OfType<Profile>().Select(profile => profile.UpdateWebDefaults()).ToArray()
+                WebPresetVersion = Settings.CurrentPresetVersion,
+                Profiles = (settings.Profiles ?? []).OfType<Profile>().Select(profile => profile.UpdateBuiltInDefaults()).ToArray()
             };
         }
         return settings.Normalize();

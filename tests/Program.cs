@@ -4,15 +4,15 @@ var desktop = new RecordingInput();
 var engine = new InputEngine(desktop);
 var settings = Profile.Desktop();
 var neutral = default(PadState);
-var click = neutral with { Buttons = Button.A };
+var click = neutral with { RT = 100 };
 
 engine.Update(click, settings, 0.015);
-Check(desktop.Held.Count == 0, "A held at connect must not click");
+Check(desktop.Held.Count == 0, "RT held at connect must not click");
 engine.Update(neutral, settings, 0.015);
 engine.Update(click, settings, 0.015);
-Check(desktop.Held.SetEquals([ActionKey.LeftClick]), "A must hold the left mouse button");
+Check(desktop.Held.SetEquals([ActionKey.LeftClick]), "RT must hold the left mouse button");
 engine.Update(click with { LX = 32767, LY = 12000 }, settings, 0.015);
-Check(desktop.Pointer is (> 0, < 0) && desktop.Held.Contains(ActionKey.LeftClick), "Moving while holding A must drag");
+Check(desktop.Pointer is (> 0, < 0) && desktop.Held.Contains(ActionKey.LeftClick), "Moving while holding RT must drag");
 
 desktop.RejectNextRelease = true;
 engine.Suspend();
@@ -20,7 +20,7 @@ Check(desktop.Held.Count == 1, "Simulated Windows rejection must leave a pending
 engine.Suspend();
 Check(desktop.Held.Count == 0, "Suspending again must retry a pending release");
 engine.Update(click, settings, 0.015);
-Check(desktop.Held.Count == 0, "Resuming while holding A must not click");
+Check(desktop.Held.Count == 0, "Resuming while holding RT must not click");
 engine.Update(neutral, settings, 0.015);
 
 var chord = neutral with { Buttons = Button.LeftStick | Button.RightStick };
@@ -39,16 +39,17 @@ for (var frame = 0; frame < 30; frame++)
     engine.Update(neutral with { RX = 32767, RY = 32767 }, settings, 0.015);
 Check(desktop.Wheel is (> 0, > 0), "Right stick must accumulate sub-frame scroll in both axes");
 
-var media = neutral with { Buttons = Button.RT };
-engine.Update(media, settings, 0.015);
-engine.Update(media, settings, 0.015);
-Check(desktop.Taps.SequenceEqual([ActionKey.VolumeUp]), "A held trigger must fire one media tap");
+var media = neutral with { Buttons = Button.Menu };
+var mediaProfile = settings with { Bindings = new() { [Button.Menu] = Binding.For(ActionKey.VolumeUp) } };
+engine.Update(media, mediaProfile, 0.015);
+engine.Update(media, mediaProfile, 0.015);
+Check(desktop.Taps.SequenceEqual([ActionKey.VolumeUp]), "A held media button must fire one media tap");
 engine.Update(neutral, settings, 0.015);
-engine.Update(media, settings, 0.015);
-Check(desktop.Taps.Count == 2, "A new trigger press must fire again");
+engine.Update(media, mediaProfile, 0.015);
+Check(desktop.Taps.Count == 2, "A new media button press must fire again");
 
 var shared = settings with { Bindings = new() { [Button.B] = Binding.For(ActionKey.LeftClick) } };
-engine.Update(neutral with { Buttons = Button.A | Button.B }, shared, 0.015);
+engine.Update(neutral with { Buttons = Button.B, RT = 100 }, shared, 0.015);
 engine.Update(neutral with { Buttons = Button.B }, shared, 0.015);
 Check(desktop.Held.SetEquals([ActionKey.LeftClick]), "A shared binding must stay held until both buttons release");
 engine.ResetController();
@@ -57,7 +58,7 @@ Check(desktop.Held.Count == 0, "Disconnecting must release all held input");
 var shortcut = settings with { Bindings = new() { [Button.View] = Binding.For(ActionKey.Ctrl) } };
 engine.Update(neutral, shortcut, 0.015);
 desktop.Transitions.Clear();
-engine.Update(neutral with { Buttons = Button.A | Button.View }, shortcut, 0.015);
+engine.Update(neutral with { Buttons = Button.View, RT = 100 }, shortcut, 0.015);
 engine.Update(neutral, shortcut, 0.015);
 Check(desktop.Transitions.SequenceEqual([
     (ActionKey.Ctrl, true), (ActionKey.LeftClick, true), (ActionKey.LeftClick, false), (ActionKey.Ctrl, false)
@@ -92,7 +93,7 @@ Check(desktop.Taps.Count == 0, "Profile switching must cancel a pending short ac
 engine.Suspend();
 engine.Update(neutral, web, 0.015);
 
-var pageDown = neutral with { RT = 100 };
+var pageDown = neutral with { Buttons = Button.Down };
 engine.Update(pageDown, web, 0.015);
 engine.Update(pageDown, web, 0.30);
 Check(desktop.Taps.SequenceEqual([ActionKey.PageDown]), "Page repeat must respect the initial delay");
@@ -101,9 +102,6 @@ engine.Update(pageDown, web, 0.10);
 Check(desktop.Taps.Count == 2, "Page repeat must respect the interval");
 engine.Update(pageDown, web, 0.05);
 Check(desktop.Taps.Count == 3, "The third page action must fire after the interval");
-engine.Update(neutral with { RT = 26 }, web, 0.015);
-engine.Update(pageDown, web, 0.015);
-Check(desktop.Taps.Count == 3, "A trigger within its release hysteresis must not restart repeat");
 
 engine.Update(neutral with { RX = 32767 }, web, 0.05);
 Check(desktop.Wheel == (0, 0), "The web preset must ignore purely horizontal stick input");
@@ -143,7 +141,7 @@ var reloaded = SettingsJson.Read(saved);
 Check(reloaded.Choose("chrome.exe").Bindings[Button.Y] == web.Bindings[Button.Y], "Saved dual browser actions must reload");
 using var exported = JsonStream(SettingsJson.Write(web));
 var imported = SettingsJson.ReadProfile(exported);
-Check(imported.Applications.Contains("msedge.exe") && imported.Bindings[Button.RT].Mode == ButtonMode.Repeat,
+Check(imported.Applications.Contains("msedge.exe") && imported.Bindings[Button.Down].Mode == ButtonMode.Repeat,
     "Export and import must retain app rules and button modes");
 
 Console.WriteLine("Passed: legacy and profile round trips, app selection, short/long actions, switch safety, repeat, trigger hysteresis, fine scroll and precision.");
@@ -152,13 +150,19 @@ Console.WriteLine("Passed: legacy and profile round trips, app selection, short/
 desktop = new RecordingInput();
 engine = new InputEngine(desktop);
 engine.Update(neutral, web, 0.015);
-engine.Update(neutral with { Buttons = Button.B }, web, 0.015);
+engine.Update(neutral with { LT = 100 }, web, 0.015);
 Check(desktop.Held.SetEquals([ActionKey.RightClick]) && desktop.Taps.Count == 0,
-    "The web preset must send right mouse down on the first B frame");
+    "LT must immediately press the right mouse button");
+engine.Update(neutral with { LT = 26, RT = 100 }, web, 0.015);
+Check(desktop.Held.SetEquals([ActionKey.RightClick, ActionKey.LeftClick]),
+    "RT must press the left mouse button and LT must remain held inside its hysteresis");
 engine.Update(neutral, web, 0.015);
-Check(desktop.Held.Count == 0, "B release must release right click");
+Check(desktop.Held.Count == 0, "Both trigger clicks must release");
+engine.Update(neutral with { Buttons = Button.A | Button.X }, web, 0.015);
+Check(desktop.Held.SetEquals([ActionKey.Enter, ActionKey.MiddleClick]), "Web A and X must map to Enter and middle click");
+engine.Update(neutral with { Buttons = Button.B }, web, 0.015);
 engine.Update(neutral with { Buttons = Button.Left }, web, 0.015);
-Check(desktop.Taps.SequenceEqual([ActionKey.WebBack]), "D-pad left must still navigate back");
+Check(desktop.Taps.SequenceEqual([ActionKey.WebBack, ActionKey.WebBack]), "Web B and D-pad left must navigate back");
 
 var text = new KeyboardText();
 foreach (var character in "ㅎㅏㄴㄱㅡㄹ ㅇㅣㅂㄹㅕㄱ @a.io")
@@ -183,24 +187,50 @@ var previousWeb = Profile.Web() with
     {
         [Button.B] = new(ActionKey.WebBack, ButtonMode.Press, ActionKey.RightClick),
         [Button.Y] = new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndKeyboard),
+        [Button.LT] = new(ActionKey.PageUp, ButtonMode.Repeat),
+        [Button.RT] = new(ActionKey.PageDown, ButtonMode.Repeat),
         [Button.View] = new(ActionKey.History, ButtonMode.Press)
     }
 };
-var oldBook = SettingsJson.Write(new Settings { Profiles = [Profile.Desktop(), previousWeb] });
+var previousDesktop = Profile.Desktop() with
+{
+    Bindings = new()
+    {
+        [Button.LT] = Binding.For(ActionKey.VolumeDown),
+        [Button.RT] = Binding.For(ActionKey.VolumeUp),
+        [Button.Y] = Binding.For(ActionKey.OnScreenKeyboard)
+    }
+};
+var oldBook = SettingsJson.Write(new Settings { Profiles = [previousDesktop, previousWeb] });
 var oldData = System.Text.Json.Nodes.JsonNode.Parse(oldBook)!.AsObject();
 oldData.Remove("WebPresetVersion");
 using var oldWebStream = JsonStream(oldData.ToJsonString());
-var upgraded = SettingsJson.Read(oldWebStream).Choose("chrome.exe");
-Check(upgraded.Bindings[Button.B] == Binding.For(ActionKey.RightClick) &&
-    upgraded.Bindings[Button.Y].LongAction == ActionKey.AddressAndPadKeyboard,
+var updated = SettingsJson.Read(oldWebStream);
+var upgraded = updated.Choose("chrome.exe");
+Check(upgraded.Bindings[Button.B] == Binding.For(ActionKey.WebBack) &&
+    upgraded.Bindings[Button.Y].LongAction == ActionKey.AddressAndPadKeyboard &&
+    upgraded.Bindings[Button.LT] == Binding.For(ActionKey.RightClick) &&
+    upgraded.Bindings[Button.RT] == Binding.For(ActionKey.LeftClick),
     "Upgrading must update legacy browser defaults");
 Check(upgraded.Bindings[Button.View] == previousWeb.Bindings[Button.View],
     "Upgrading must preserve a user-customized browser action");
+var updatedDesktop = updated.Choose(null);
+Check(updatedDesktop.Bindings[Button.LT] == Binding.For(ActionKey.RightClick) &&
+    updatedDesktop.Bindings[Button.RT] == Binding.For(ActionKey.LeftClick) &&
+    updatedDesktop.Bindings[Button.Y] == Binding.For(ActionKey.PadKeyboard), "Desktop defaults and old keyboard bindings must upgrade");
+using var importedLegacyKeyboard = JsonStream(SettingsJson.Write(previousDesktop));
+Check(SettingsJson.ReadProfile(importedLegacyKeyboard).Bindings[Button.Y] == Binding.For(ActionKey.PadKeyboard),
+    "Import must convert the old keyboard action without changing unrelated bindings");
+oldData["WebPresetVersion"] = 2;
+using var revisionTwo = JsonStream(oldData.ToJsonString());
+Check(SettingsJson.Read(revisionTwo).Choose("chrome.exe").Bindings[Button.RT] == Binding.For(ActionKey.LeftClick),
+    "Profiles previously saved by 1.2 must receive the trigger upgrades");
+
 using var sameVersion = JsonStream(oldBook);
 Check(SettingsJson.Read(sameVersion).Choose("chrome.exe").Bindings[Button.B] == previousWeb.Bindings[Button.B],
     "A current settings file can explicitly retain an old binding");
 
-Console.WriteLine("Passed: immediate web right-click, keyboard composition and preset upgrade.");
+Console.WriteLine("Passed: trigger clicks, web ABXY, keyboard composition and legacy keyboard and preset upgrades.");
 
 static MemoryStream JsonStream(string value) => new(System.Text.Encoding.UTF8.GetBytes(value));
 

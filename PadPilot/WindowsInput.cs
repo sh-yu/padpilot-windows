@@ -75,18 +75,10 @@ internal sealed class WindowsInput(Action<bool> openPadKeyboard) : IDesktopInput
 
     public bool Tap(ActionKey action)
     {
+        action = Actions.Current(action);
         if (action is ActionKey.PadKeyboard or ActionKey.AddressAndPadKeyboard)
         {
             openPadKeyboard(action == ActionKey.AddressAndPadKeyboard);
-            return true;
-        }
-
-        if (action is ActionKey.OnScreenKeyboard or ActionKey.AddressAndKeyboard)
-        {
-            if (action == ActionKey.AddressAndKeyboard && !Shortcut(action, 0x4C, Control))
-                return false;
-
-            OpenKeyboard();
             return true;
         }
 
@@ -221,22 +213,6 @@ internal sealed class WindowsInput(Action<bool> openPadKeyboard) : IDesktopInput
         }
 
         return true;
-    }
-
-    private static void OpenKeyboard()
-    {
-        try
-        {
-            using var keyboard = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "osk.exe"))
-            {
-                UseShellExecute = true
-            });
-        }
-        catch (System.ComponentModel.Win32Exception error)
-        {
-            System.Media.SystemSounds.Exclamation.Play();
-            Debug.WriteLine(error.Message);
-        }
     }
 
     private bool Send(Input input)

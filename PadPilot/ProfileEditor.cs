@@ -42,7 +42,7 @@ internal sealed class ProfileEditor : TabControl
         AccessibleName = "자동으로 전환할 실행 파일 이름"
     };
     private readonly FormButton makeDefault;
-    private readonly FormButton restoreWeb;
+    private readonly FormButton restoreRecommended;
     private readonly Label lastAutoSwitch = Note("아직 자동 전환한 앱이 없습니다.");
     private readonly TabPage appTab = Page("앱 연결");
     private readonly TabPage testTab = Page("입력 테스트");
@@ -54,7 +54,7 @@ internal sealed class ProfileEditor : TabControl
 
     public event Action? Changed;
     public event Action? SetDefault;
-    public event Action? RestoreWeb;
+    public event Action? RestoreRecommended;
     public event Action? TestKeyboard;
 
     public ProfileEditor()
@@ -66,8 +66,8 @@ internal sealed class ProfileEditor : TabControl
         SizeMode = TabSizeMode.Fixed;
         ItemSize = new Size(126, 37);
         DrawItem += DrawTab;
-        restoreWeb = Command("추천 버튼 적용", () => RestoreWeb?.Invoke());
-        restoreWeb.Anchor = AnchorStyles.Right;
+        restoreRecommended = Command("추천 버튼 적용", () => RestoreRecommended?.Invoke());
+        restoreRecommended.Anchor = AnchorStyles.Right;
         makeDefault = Command("기본 프로필로 지정", () => SetDefault?.Invoke());
         makeDefault.Margin = new Padding(0, 12, 0, 7);
         makeDefault.Anchor = AnchorStyles.Left;
@@ -101,7 +101,7 @@ internal sealed class ProfileEditor : TabControl
     public void LoadProfile(Profile profile, bool isDefault)
     {
         loading = true;
-        restoreWeb.Visible = profile.Id == Profile.WebId;
+        restoreRecommended.Visible = profile.Id == Profile.WebId || profile.Id == Profile.DesktopId;
         mapping.CancelEdit();
         for (var index = 0; index < Profile.Mappings.Length; index++)
         {
@@ -212,7 +212,7 @@ internal sealed class ProfileEditor : TabControl
         hint.AutoEllipsis = true;
         hint.TextAlign = ContentAlignment.MiddleLeft;
         toolbar.Controls.Add(hint, 0, 0);
-        toolbar.Controls.Add(restoreWeb, 1, 0);
+        toolbar.Controls.Add(restoreRecommended, 1, 0);
         layout.Controls.Add(toolbar, 0, 0);
         page.Controls.Add(layout);
 
@@ -235,7 +235,7 @@ internal sealed class ProfileEditor : TabControl
             Name = "PadButton", HeaderText = "버튼", ReadOnly = true, FillWeight = 65,
             SortMode = DataGridViewColumnSortMode.NotSortable
         });
-        var actions = Enum.GetValues<ActionKey>().Select(action => new Option<ActionKey>(action, Actions.Name(action))).ToArray();
+        var actions = Enum.GetValues<ActionKey>().Where(action => Actions.Current(action) == action).Select(action => new Option<ActionKey>(action, Actions.Name(action))).ToArray();
         mapping.Columns.Add(Dropdown("Action", "기본 동작", actions, 143));
         mapping.Columns.Add(Dropdown("Mode", "실행 방식",
             new Option<ButtonMode>[] { new(ButtonMode.Hold, "누르는 동안"), new(ButtonMode.Press, "한 번"), new(ButtonMode.Repeat, "반복") }, 91));

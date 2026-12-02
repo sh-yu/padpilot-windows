@@ -38,10 +38,10 @@ internal sealed record Profile
 
     public static readonly Mapping[] Mappings =
     [
-        new(Button.A, "A", ActionKey.LeftClick), new(Button.B, "B", ActionKey.RightClick),
-        new(Button.X, "X", ActionKey.MiddleClick), new(Button.Y, "Y", ActionKey.Escape),
+        new(Button.A, "A", ActionKey.Enter), new(Button.B, "B", ActionKey.Escape),
+        new(Button.X, "X", ActionKey.MiddleClick), new(Button.Y, "Y", ActionKey.PadKeyboard),
         new(Button.LB, "LB", ActionKey.Backspace), new(Button.RB, "RB", ActionKey.Enter),
-        new(Button.LT, "LT", ActionKey.VolumeDown), new(Button.RT, "RT", ActionKey.VolumeUp),
+        new(Button.LT, "LT", ActionKey.RightClick), new(Button.RT, "RT", ActionKey.LeftClick),
         new(Button.Up, "방향 패드 ↑", ActionKey.Up), new(Button.Down, "방향 패드 ↓", ActionKey.Down),
         new(Button.Left, "방향 패드 ←", ActionKey.Left), new(Button.Right, "방향 패드 →", ActionKey.Right),
         new(Button.View, "보기", ActionKey.Tab), new(Button.Menu, "메뉴", ActionKey.PlayPause)
@@ -60,12 +60,12 @@ internal sealed record Profile
         HorizontalScroll = false, FineScroll = true,
         Bindings = new()
         {
-            [Button.B] = Binding.For(ActionKey.RightClick),
+            [Button.B] = Binding.For(ActionKey.WebBack),
             [Button.Y] = new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndPadKeyboard),
             [Button.LB] = new(ActionKey.PreviousTab, ButtonMode.Press),
             [Button.RB] = new(ActionKey.NextTab, ButtonMode.Press),
-            [Button.LT] = new(ActionKey.PageUp, ButtonMode.Repeat),
-            [Button.RT] = new(ActionKey.PageDown, ButtonMode.Repeat),
+            [Button.Up] = new(ActionKey.PageUp, ButtonMode.Repeat),
+            [Button.Down] = new(ActionKey.PageDown, ButtonMode.Repeat),
             [Button.Left] = new(ActionKey.WebBack, ButtonMode.Press),
             [Button.Right] = new(ActionKey.WebForward, ButtonMode.Press),
             [Button.View] = new(ActionKey.FindOnPage, ButtonMode.Press, ActionKey.PadKeyboard),
@@ -73,22 +73,37 @@ internal sealed record Profile
         }
     };
 
-    public Profile UpdateWebDefaults()
+    public Profile UpdateBuiltInDefaults()
     {
-        if (Id != WebId)
+        var recommended = Id == WebId ? Web() : Id == DesktopId ? Desktop() : null;
+        if (recommended is null)
             return this;
 
         var updated = new Dictionary<Button, Binding>(Bindings ?? []);
-        var recommended = Web().Bindings;
-        Upgrade(Button.B, new(ActionKey.WebBack, ButtonMode.Press, ActionKey.RightClick));
-        Upgrade(Button.Y, new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndKeyboard));
-        Upgrade(Button.View, new(ActionKey.FindOnPage, ButtonMode.Press, ActionKey.ReopenTab));
+        Replace(Button.A, Binding.For(ActionKey.LeftClick));
+        Replace(Button.B, Binding.For(ActionKey.RightClick));
+        Replace(Button.LT, Binding.For(ActionKey.VolumeDown));
+        Replace(Button.RT, Binding.For(ActionKey.VolumeUp));
+        if (Id == WebId)
+        {
+            Replace(Button.B, new(ActionKey.WebBack, ButtonMode.Press, ActionKey.RightClick));
+            Replace(Button.Y, new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndKeyboard));
+            Replace(Button.View, new(ActionKey.FindOnPage, ButtonMode.Press, ActionKey.ReopenTab));
+            Replace(Button.LT, new(ActionKey.PageUp, ButtonMode.Repeat));
+            Replace(Button.RT, new(ActionKey.PageDown, ButtonMode.Repeat));
+            Replace(Button.Up, Binding.For(ActionKey.Up));
+            Replace(Button.Down, Binding.For(ActionKey.Down));
+        }
+        else
+        {
+            Replace(Button.Y, Binding.For(ActionKey.Escape));
+        }
         return this with { Bindings = updated };
 
-        void Upgrade(Button button, Binding previous)
+        void Replace(Button button, Binding previous)
         {
             if (updated.GetValueOrDefault(button) == previous)
-                updated[button] = recommended[button];
+                updated[button] = recommended.BindingFor(Mappings.First(mapping => mapping.Button == button));
         }
     }
 
@@ -112,7 +127,8 @@ internal sealed record Profile
         Bindings = (Bindings ?? []).Where(pair => pair.Value is not null && Enum.IsDefined(pair.Value.Action))
             .ToDictionary(pair => pair.Key, pair => pair.Value with
             {
-                LongAction = Enum.IsDefined(pair.Value.LongAction) ? pair.Value.LongAction : ActionKey.None,
+                Action = Actions.Current(pair.Value.Action),
+                LongAction = Enum.IsDefined(pair.Value.LongAction) ? Actions.Current(pair.Value.LongAction) : ActionKey.None,
                 Mode = Enum.IsDefined(pair.Value.Mode) ? pair.Value.Mode : ButtonMode.Press
             })
     };
@@ -131,7 +147,8 @@ internal sealed record Settings
 {
     public bool StartWithWindows { get; init; }
     public bool AutoSwitch { get; init; } = true;
-    public int WebPresetVersion { get; init; } = 2;
+    public const int CurrentPresetVersion = 3;
+    public int WebPresetVersion { get; init; } = CurrentPresetVersion;
     public Guid DefaultProfileId { get; init; } = Profile.DesktopId;
     public Profile[] Profiles { get; init; } = [Profile.Desktop(), Profile.Web()];
 

@@ -154,7 +154,7 @@ internal sealed class SettingsWindow : Form
         autoSwitch.CheckedChanged += (_, _) => MarkDirty();
         startup.CheckedChanged += (_, _) => MarkDirty();
         editor.Changed += MarkDirty;
-        editor.RestoreWeb += RestoreWebBindings;
+        editor.RestoreRecommended += RestoreRecommendedBindings;
         editor.TestKeyboard += () => TestKeyboard?.Invoke();
         editor.SetDefault += () =>
         {
@@ -405,17 +405,18 @@ internal sealed class SettingsWindow : Form
         Text = "PadPilot · 저장되지 않은 변경";
     }
 
-    private void RestoreWebBindings()
+    private void RestoreRecommendedBindings()
     {
         CaptureDraft();
         var index = profiles.FindIndex(profile => profile.Id == editing);
-        if (index < 0 || profiles[index].Id != Profile.WebId)
+        if (index < 0 || (profiles[index].Id != Profile.WebId && profiles[index].Id != Profile.DesktopId))
             return;
-        if (MessageBox.Show(this, "웹 추천 프리셋의 버튼 배치를 적용할까요? 스틱 설정과 앱 연결은 유지됩니다.",
+        if (MessageBox.Show(this, "이 프로필의 추천 버튼 배치를 적용할까요? 스틱 설정과 앱 연결은 유지됩니다.",
             "추천 버튼 적용", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
 
-        profiles[index] = profiles[index] with { Bindings = Profile.Web().Bindings };
+        var recommended = profiles[index].Id == Profile.WebId ? Profile.Web() : Profile.Desktop();
+        profiles[index] = profiles[index] with { Bindings = recommended.Bindings };
         Open(profiles[index].Id);
         MarkDirty();
     }

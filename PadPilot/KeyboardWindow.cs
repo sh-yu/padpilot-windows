@@ -12,10 +12,10 @@ internal sealed class KeyboardWindow : Form
     private static readonly string[] Korean = ["1234567890", "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ-", "ㅋㅌㅊㅍㅠㅜㅡ./@"];
     private static readonly string[] KoreanShift = ["!@#$%^&*()", "ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ_", "ㅋㅌㅊㅍㅠㅜㅡ>?:"];
     private static readonly string[] Symbols = ["1234567890", "!@#$%^&*()", "-_=+[]{}:;", "'\",./?\\|<>"];
-    private static readonly Color PanelColor = Color.FromArgb(18, 36, 32);
-    private static readonly Color KeyColor = Color.FromArgb(40, 61, 54);
-    private static readonly Color SelectedColor = Color.FromArgb(190, 239, 205);
-    private static readonly Color MutedColor = Color.FromArgb(180, 204, 190);
+    private static readonly Color PanelColor = Color.FromArgb(12, 24, 16);
+    private static readonly Color KeyColor = Color.FromArgb(28, 55, 36);
+    private static readonly Color SelectedColor = Color.FromArgb(200, 246, 116);
+    private static readonly Color MutedColor = Color.FromArgb(173, 199, 167);
     private readonly Label preview = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
     private readonly Label heading = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Label message = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = MutedColor };
@@ -46,21 +46,21 @@ internal sealed class KeyboardWindow : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
-        Padding = new Padding(16, 10, 16, 12);
+        Padding = new Padding(12, 8, 12, 9);
 
         var body = SettingsWindow.Grid(1);
         body.AutoSize = false;
-        body.RowStyles.Add(new(SizeType.Absolute, 28));
-        body.RowStyles.Add(new(SizeType.Absolute, 46));
+        body.RowStyles.Add(new(SizeType.Absolute, 26));
+        body.RowStyles.Add(new(SizeType.Absolute, 38));
         body.RowStyles.Add(new(SizeType.Percent, 100));
-        body.RowStyles.Add(new(SizeType.Absolute, 40));
-        body.RowStyles.Add(new(SizeType.Absolute, 29));
+        body.RowStyles.Add(new(SizeType.Absolute, 34));
+        body.RowStyles.Add(new(SizeType.Absolute, 25));
         Controls.Add(body);
 
         heading.Font = new Font(Font.FontFamily, 13F, FontStyle.Bold);
         heading.Text = "PadPilot 키보드";
         body.Controls.Add(heading, 0, 0);
-        preview.BackColor = Color.FromArgb(30, 51, 44);
+        preview.BackColor = Color.FromArgb(19, 39, 26);
         preview.Padding = new Padding(12, 0, 9, 0);
         preview.Margin = new Padding(2, 2, 2, 5);
         preview.Font = new Font(Font.FontFamily, 14F);
@@ -77,7 +77,7 @@ internal sealed class KeyboardWindow : Form
         {
             var position = index;
             var key = Key("", () => Insert(KeyAt(position)));
-            key.Font = new Font(Font.FontFamily, 13F, FontStyle.Bold);
+            key.Font = new Font("Cascadia Mono", 13F, FontStyle.Bold);
             keys[index] = key;
             grid.Controls.Add(key, index % Columns, index / Columns);
         }
@@ -136,8 +136,8 @@ internal sealed class KeyboardWindow : Form
         text.Clear();
 
         var area = Screen.FromHandle(window).WorkingArea;
-        Size = new Size(Math.Min(area.Width - 16, Math.Clamp(area.Width * 2 / 5, 670, 880)),
-            Math.Min(346, area.Height - 16));
+        Size = new Size(Math.Min(area.Width - 16, Math.Clamp(area.Width / 3, 600, 720)),
+            Math.Min(294, area.Height - 16));
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Bottom - Height - 12);
         RenderKeys();
         RenderText();
@@ -256,8 +256,11 @@ internal sealed class KeyboardWindow : Form
 
     private void PaintKey(int index, bool highlight)
     {
-        keys[index].BackColor = highlight ? SelectedColor : KeyColor;
-        keys[index].ForeColor = highlight ? PanelColor : Color.White;
+        var tile = keys[index];
+        tile.BackColor = highlight ? SelectedColor : KeyColor;
+        tile.ForeColor = highlight ? PanelColor : Color.White;
+        tile.FlatAppearance.BorderColor = highlight ? SelectedColor : Color.FromArgb(55, 91, 60);
+        tile.FlatAppearance.MouseOverBackColor = highlight ? SelectedColor : Color.FromArgb(44, 78, 48);
     }
 
     private void Insert(char value)
@@ -280,9 +283,9 @@ internal sealed class KeyboardWindow : Form
     {
         var value = text.ToString();
         preview.ForeColor = value.Length == 0 ? MutedColor : Color.White;
-        preview.Text = value.Length == 0 ? "입력할 문자를 선택하세요" : VisibleText(value);
+        preview.Text = value.Length == 0 ? "짧은 문구 입력" : VisibleText(value);
         preview.AccessibleDescription = value;
-        message.Text = "방향 패드 / 왼쪽 스틱  이동     A  선택     Y  영문 · 한글 · 기호";
+        message.Text = "방향 패드 / 왼쪽 스틱  이동     A  선택";
     }
 
     private string VisibleText(string value)
@@ -343,8 +346,9 @@ internal sealed class KeyboardWindow : Form
             Text = label, Dock = DockStyle.Fill, BackColor = KeyColor, ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat, Margin = new Padding(2), TabStop = false
         };
-        button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(57, 83, 73);
+        button.FlatAppearance.BorderSize = 1;
+        button.FlatAppearance.BorderColor = Color.FromArgb(55, 91, 60);
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(44, 78, 48);
         button.Click += (_, _) => action();
         return button;
     }
