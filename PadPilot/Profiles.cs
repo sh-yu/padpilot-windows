@@ -60,18 +60,37 @@ internal sealed record Profile
         HorizontalScroll = false, FineScroll = true,
         Bindings = new()
         {
-            [Button.B] = new(ActionKey.WebBack, ButtonMode.Press, ActionKey.RightClick),
-            [Button.Y] = new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndKeyboard),
+            [Button.B] = Binding.For(ActionKey.RightClick),
+            [Button.Y] = new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndPadKeyboard),
             [Button.LB] = new(ActionKey.PreviousTab, ButtonMode.Press),
             [Button.RB] = new(ActionKey.NextTab, ButtonMode.Press),
             [Button.LT] = new(ActionKey.PageUp, ButtonMode.Repeat),
             [Button.RT] = new(ActionKey.PageDown, ButtonMode.Repeat),
             [Button.Left] = new(ActionKey.WebBack, ButtonMode.Press),
             [Button.Right] = new(ActionKey.WebForward, ButtonMode.Press),
-            [Button.View] = new(ActionKey.FindOnPage, ButtonMode.Press, ActionKey.ReopenTab),
+            [Button.View] = new(ActionKey.FindOnPage, ButtonMode.Press, ActionKey.PadKeyboard),
             [Button.Menu] = new(ActionKey.NewTab, ButtonMode.Press, ActionKey.CloseTab)
         }
     };
+
+    public Profile UpdateWebDefaults()
+    {
+        if (Id != WebId)
+            return this;
+
+        var updated = new Dictionary<Button, Binding>(Bindings ?? []);
+        var recommended = Web().Bindings;
+        Upgrade(Button.B, new(ActionKey.WebBack, ButtonMode.Press, ActionKey.RightClick));
+        Upgrade(Button.Y, new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndKeyboard));
+        Upgrade(Button.View, new(ActionKey.FindOnPage, ButtonMode.Press, ActionKey.ReopenTab));
+        return this with { Bindings = updated };
+
+        void Upgrade(Button button, Binding previous)
+        {
+            if (updated.GetValueOrDefault(button) == previous)
+                updated[button] = recommended[button];
+        }
+    }
 
     public Profile Normalize() => this with
     {
@@ -112,6 +131,7 @@ internal sealed record Settings
 {
     public bool StartWithWindows { get; init; }
     public bool AutoSwitch { get; init; } = true;
+    public int WebPresetVersion { get; init; } = 2;
     public Guid DefaultProfileId { get; init; } = Profile.DesktopId;
     public Profile[] Profiles { get; init; } = [Profile.Desktop(), Profile.Web()];
 

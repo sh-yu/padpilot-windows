@@ -30,10 +30,13 @@ internal static class Gamepad
     }
 }
 
-internal sealed class WindowsInput : IDesktopInput
+internal enum TextDelivery { Complete, Blocked, Partial, TargetChanged }
+
+internal sealed class WindowsInput(Action<bool> openPadKeyboard) : IDesktopInput
 {
     private const uint KeyUp = 0x0002;
     private const uint ExtendedKey = 0x0001;
+    private const uint UnicodeKey = 0x0004;
     private const uint MoveRelative = 0x0001;
     private const uint Wheel = 0x0800;
     private const uint HorizontalWheel = 0x1000;
@@ -72,6 +75,12 @@ internal sealed class WindowsInput : IDesktopInput
 
     public bool Tap(ActionKey action)
     {
+        if (action is ActionKey.PadKeyboard or ActionKey.AddressAndPadKeyboard)
+        {
+            openPadKeyboard(action == ActionKey.AddressAndPadKeyboard);
+            return true;
+        }
+
         if (action is ActionKey.OnScreenKeyboard or ActionKey.AddressAndKeyboard)
         {
             if (action == ActionKey.AddressAndKeyboard && !Shortcut(action, 0x4C, Control))
@@ -120,14 +129,62 @@ internal sealed class WindowsInput : IDesktopInput
         return SendInput(2, batch, InputSize) != 1;
     }
 
+    public TextDelivery SendText(nint target, string text, bool enter)
+    {
+        var inputs = new Input[text.Length * 2 + (enter ? 2 : 0)];
+        for (var index = 0; index < text.Length; index++)
+        {
+            inputs[index * 2] = UnicodeEvent(text[index], down: true);
+            inputs[index * 2 + 1] = UnicodeEvent(text[index], down: false);
+        }
+        if (enter)
+        {
+            inputs[^2] = KeyEvent(0x0D, extended: false, down: true);
+            inputs[^1] = KeyEvent(0x0D, extended: false, down: false);
+        }
+
+        if (target == 0 || ForegroundWindow.Get().Window != target)
+            return TextDelivery.TargetChanged;
+        if (ModifierKeys.Any(modifier => GetAsyncKeyState(modifier.Key) < 0) ||
+            GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0)
+            return TextDelivery.Blocked;
+
+        var sent = (int)SendInput((uint)inputs.Length, inputs, InputSize);
+        if ((sent & 1) != 0)
+            Send(inputs[sent]); // Try to release a key from an incomplete pair.
+        return sent == inputs.Length ? TextDelivery.Complete : sent == 0 ? TextDelivery.Blocked : TextDelivery.Partial;
+    }
+
+    private static Input UnicodeEvent(char value, bool down) => new()
+    {
+        Type = 1,
+        Data = new InputData
+        {
+            Keyboard = new KeyboardInput { ScanCode = value, Flags = UnicodeKey | (down ? 0 : KeyUp) }
+        }
+    };
+
     private const int Control = 1;
     private const int Shift = 2;
     private const int Alt = 4;
     private static readonly (int Flag, int Key, int LeftKey)[] ModifierKeys =
         [(Control, 0x11, 0xA2), (Shift, 0x10, 0xA0), (Alt, 0x12, 0xA4)];
 
-    private bool Shortcut(ActionKey action, int key, int modifiers, bool extended = false)
+    public bool TryFocusAddress(nint target)
     {
+        if (ForegroundWindow.Get().Window != target)
+            return false;
+        if (!Shortcut(ActionKey.AddressBar, 0x4C, Control, extended: false, out var delivered))
+            Set(ActionKey.AddressBar, false);
+        return delivered;
+    }
+
+    private bool Shortcut(ActionKey action, int key, int modifiers, bool extended = false) =>
+        Shortcut(action, key, modifiers, extended, out _);
+
+    private bool Shortcut(ActionKey action, int key, int modifiers, bool extended, out bool delivered)
+    {
+        delivered = false;
         Span<int> pressed = stackalloc int[2];
         var count = 0;
         foreach (var (flag, generic, left) in ModifierKeys)
@@ -155,6 +212,7 @@ internal sealed class WindowsInput : IDesktopInput
 
         var length = (count + 1) * 2;
         var sent = (int)SendInput((uint)length, batch, InputSize);
+        delivered = sent == length;
         var releaseStart = Math.Max(sent, length - sent);
         if (releaseStart < length)
         {

@@ -21,7 +21,18 @@ internal static class SettingsJson
             ? document.RootElement.Deserialize<Settings>(Options)
             : document.RootElement.Deserialize<LegacySettings>(Options)?.Migrate();
 
-        return settings?.Normalize() ?? new();
+        if (settings is null)
+            return new();
+        if (!document.RootElement.TryGetProperty(nameof(Settings.WebPresetVersion), out var revision) ||
+            revision.ValueKind != JsonValueKind.Number || !revision.TryGetInt32(out var version) || version < 2)
+        {
+            settings = settings with
+            {
+                WebPresetVersion = 2,
+                Profiles = (settings.Profiles ?? []).OfType<Profile>().Select(profile => profile.UpdateWebDefaults()).ToArray()
+            };
+        }
+        return settings.Normalize();
     }
 
     public static Profile ReadProfile(Stream input)

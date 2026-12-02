@@ -10,5 +10,6 @@
     <Compile Include="../PadPilot/Actions.cs" Link="Actions.cs" />
     <Compile Include="../PadPilot/Profiles.cs" Link="Profiles.cs" />
     <Compile Include="../PadPilot/SettingsJson.cs" Link="SettingsJson.cs" />
+    <Compile Include="../PadPilot/KeyboardText.cs" Link="KeyboardText.cs" />
   </ItemGroup>
 </Project>

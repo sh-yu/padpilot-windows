@@ -12,7 +12,9 @@ internal sealed class ProfileEditor : TabControl
     {
         Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
         AllowUserToResizeRows = false, RowHeadersVisible = false, MultiSelect = false,
-        SelectionMode = DataGridViewSelectionMode.CellSelect, BorderStyle = BorderStyle.FixedSingle,
+        SelectionMode = DataGridViewSelectionMode.CellSelect, BorderStyle = BorderStyle.None,
+        CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+        ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None, EnableHeadersVisualStyles = false,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = Color.White,
         EditMode = DataGridViewEditMode.EditOnEnter
     };
@@ -40,6 +42,7 @@ internal sealed class ProfileEditor : TabControl
         AccessibleName = "자동으로 전환할 실행 파일 이름"
     };
     private readonly FormButton makeDefault;
+    private readonly FormButton restoreWeb;
     private readonly Label lastAutoSwitch = Note("아직 자동 전환한 앱이 없습니다.");
     private readonly TabPage appTab = Page("앱 연결");
     private readonly TabPage testTab = Page("입력 테스트");
@@ -51,12 +54,20 @@ internal sealed class ProfileEditor : TabControl
 
     public event Action? Changed;
     public event Action? SetDefault;
+    public event Action? RestoreWeb;
+    public event Action? TestKeyboard;
 
     public ProfileEditor()
     {
         Dock = DockStyle.Fill;
         Margin = System.Windows.Forms.Padding.Empty;
         AccessibleName = "프로필 편집";
+        DrawMode = TabDrawMode.OwnerDrawFixed;
+        SizeMode = TabSizeMode.Fixed;
+        ItemSize = new Size(126, 37);
+        DrawItem += DrawTab;
+        restoreWeb = Command("추천 버튼 적용", () => RestoreWeb?.Invoke());
+        restoreWeb.Anchor = AnchorStyles.Right;
         makeDefault = Command("기본 프로필로 지정", () => SetDefault?.Invoke());
         makeDefault.Margin = new Padding(0, 12, 0, 7);
         makeDefault.Anchor = AnchorStyles.Left;
@@ -90,6 +101,7 @@ internal sealed class ProfileEditor : TabControl
     public void LoadProfile(Profile profile, bool isDefault)
     {
         loading = true;
+        restoreWeb.Visible = profile.Id == Profile.WebId;
         mapping.CancelEdit();
         for (var index = 0; index < Profile.Mappings.Length; index++)
         {
@@ -191,16 +203,33 @@ internal sealed class ProfileEditor : TabControl
         layout.RowStyles.Add(new(SizeType.AutoSize));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
         layout.RowStyles.Add(new(SizeType.AutoSize));
-        layout.Controls.Add(Note("길게 누르기 동작을 지정하면 짧게 눌렀을 때는 버튼을 떼는 순간 실행됩니다."), 0, 0);
+        var toolbar = Grid(2);
+        toolbar.Margin = new Padding(0, 0, 0, 9);
+        toolbar.ColumnStyles.Add(new(SizeType.Percent, 100));
+        toolbar.ColumnStyles.Add(new(SizeType.AutoSize));
+        var hint = Note("길게 누르기 동작이 있으면 짧은 동작은 버튼을 떼는 순간 실행됩니다.");
+        hint.Dock = DockStyle.Fill;
+        hint.AutoEllipsis = true;
+        hint.TextAlign = ContentAlignment.MiddleLeft;
+        toolbar.Controls.Add(hint, 0, 0);
+        toolbar.Controls.Add(restoreWeb, 1, 0);
+        layout.Controls.Add(toolbar, 0, 0);
         page.Controls.Add(layout);
 
         mapping.AccessibleName = "게임패드 버튼 할당 표";
-        mapping.DefaultCellStyle.SelectionBackColor = Color.FromArgb(222, 239, 242);
+        mapping.GridColor = Line;
+        mapping.DefaultCellStyle.ForeColor = Ink;
+        mapping.DefaultCellStyle.Padding = new Padding(7, 0, 4, 0);
+        mapping.DefaultCellStyle.SelectionBackColor = Color.FromArgb(225, 241, 230);
         mapping.DefaultCellStyle.SelectionForeColor = Ink;
-        mapping.AlternatingRowsDefaultCellStyle.BackColor = Surface;
+        mapping.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 247);
+        mapping.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(232, 239, 232);
+        mapping.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
+        mapping.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+        mapping.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
         mapping.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-        mapping.ColumnHeadersHeight = 32;
-        mapping.RowTemplate.Height = 29;
+        mapping.ColumnHeadersHeight = 33;
+        mapping.RowTemplate.Height = 28;
         mapping.Columns.Add(new DataGridViewTextBoxColumn
         {
             Name = "PadButton", HeaderText = "버튼", ReadOnly = true, FillWeight = 65,
@@ -357,12 +386,44 @@ internal sealed class ProfileEditor : TabControl
             bars.Controls.Add(values[index], 2, index);
         }
         content.Controls.Add(bars);
+        var practice = Heading("PadPilot 키보드");
+        practice.Margin = new Padding(0, 16, 0, 8);
+        content.Controls.Add(practice);
+        var sample = new TextBox
+        {
+            Dock = DockStyle.Top, AccessibleName = "키보드 연습 입력란",
+            PlaceholderText = "키보드에서 보낸 글이 여기에 표시됩니다."
+        };
+        content.Controls.Add(sample);
+        var open = Command("키보드 열기", () =>
+        {
+            sample.Focus();
+            TestKeyboard?.Invoke();
+        });
+        open.Anchor = AnchorStyles.Left;
+        content.Controls.Add(open);
     }
 
     private void NotifyChanged()
     {
         if (!loading)
             Changed?.Invoke();
+    }
+
+    private void DrawTab(object? sender, DrawItemEventArgs args)
+    {
+        if (args.Index < 0)
+            return;
+        var selected = SelectedIndex == args.Index;
+        using var background = new SolidBrush(selected ? Color.White : Surface);
+        args.Graphics.FillRectangle(background, args.Bounds);
+        if (selected)
+        {
+            using var underline = new SolidBrush(Accent);
+            args.Graphics.FillRectangle(underline, args.Bounds.Left + 8, args.Bounds.Bottom - 4, args.Bounds.Width - 16, 3);
+        }
+        TextRenderer.DrawText(args.Graphics, TabPages[args.Index].Text, Font, args.Bounds, selected ? Accent : Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
     private static TabPage Page(string title) => new(title) { BackColor = Color.White, UseVisualStyleBackColor = false };
@@ -397,7 +458,7 @@ internal sealed class ProfileEditor : TabControl
 
     private static Label Note(string text) => new()
     {
-        Text = text, ForeColor = Color.FromArgb(61, 81, 100), AutoSize = true,
+        Text = text, ForeColor = Muted, AutoSize = true,
         Margin = new Padding(0, 3, 0, 8)
     };
 

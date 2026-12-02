@@ -81,7 +81,7 @@ engine.Update(address, web, 0.015);
 engine.Update(address, web, 0.45);
 engine.Update(address, web, 0.45);
 engine.Update(neutral, web, 0.015);
-Check(desktop.Taps.SequenceEqual([ActionKey.AddressAndKeyboard]), "A long Y press must open the address keyboard once");
+Check(desktop.Taps.SequenceEqual([ActionKey.AddressAndPadKeyboard]), "A long Y press must open the address keyboard once");
 
 desktop.Taps.Clear();
 engine.Update(address, web, 0.015);
@@ -148,6 +148,59 @@ Check(imported.Applications.Contains("msedge.exe") && imported.Bindings[Button.R
 
 Console.WriteLine("Passed: legacy and profile round trips, app selection, short/long actions, switch safety, repeat, trigger hysteresis, fine scroll and precision.");
 
+
+desktop = new RecordingInput();
+engine = new InputEngine(desktop);
+engine.Update(neutral, web, 0.015);
+engine.Update(neutral with { Buttons = Button.B }, web, 0.015);
+Check(desktop.Held.SetEquals([ActionKey.RightClick]) && desktop.Taps.Count == 0,
+    "The web preset must send right mouse down on the first B frame");
+engine.Update(neutral, web, 0.015);
+Check(desktop.Held.Count == 0, "B release must release right click");
+engine.Update(neutral with { Buttons = Button.Left }, web, 0.015);
+Check(desktop.Taps.SequenceEqual([ActionKey.WebBack]), "D-pad left must still navigate back");
+
+var text = new KeyboardText();
+foreach (var character in "ㅎㅏㄴㄱㅡㄹ ㅇㅣㅂㄹㅕㄱ @a.io")
+    Check(text.Append(character), "Keyboard buffer must accept ordinary input");
+Check(text.ToString() == "한글 입력 @a.io", "Hangul, spaces, symbols and Latin must compose together");
+text.Backspace();
+Check(text.ToString() == "한글 입력 @a.i", "Backspace must delete one entered key");
+text.Clear();
+foreach (var character in "ㅇㅗㅏ ㄷㅏㄹㄱㅏ ㄱㅏㅂㅅ")
+    text.Append(character);
+Check(text.ToString() == "와 달가 값", "Compound vowels and split final consonants must compose");
+text.Backspace();
+Check(text.ToString() == "와 달가 갑", "Backspace must remove half of a compound final");
+text.Clear();
+for (var index = 0; index < 240; index++)
+    Check(text.Append('a'), "The keyboard must accept up to 240 input keys");
+Check(!text.Append('b'), "The keyboard must refuse input beyond its buffer limit");
+
+var previousWeb = Profile.Web() with
+{
+    Bindings = new()
+    {
+        [Button.B] = new(ActionKey.WebBack, ButtonMode.Press, ActionKey.RightClick),
+        [Button.Y] = new(ActionKey.AddressBar, ButtonMode.Press, ActionKey.AddressAndKeyboard),
+        [Button.View] = new(ActionKey.History, ButtonMode.Press)
+    }
+};
+var oldBook = SettingsJson.Write(new Settings { Profiles = [Profile.Desktop(), previousWeb] });
+var oldData = System.Text.Json.Nodes.JsonNode.Parse(oldBook)!.AsObject();
+oldData.Remove("WebPresetVersion");
+using var oldWebStream = JsonStream(oldData.ToJsonString());
+var upgraded = SettingsJson.Read(oldWebStream).Choose("chrome.exe");
+Check(upgraded.Bindings[Button.B] == Binding.For(ActionKey.RightClick) &&
+    upgraded.Bindings[Button.Y].LongAction == ActionKey.AddressAndPadKeyboard,
+    "Upgrading must update legacy browser defaults");
+Check(upgraded.Bindings[Button.View] == previousWeb.Bindings[Button.View],
+    "Upgrading must preserve a user-customized browser action");
+using var sameVersion = JsonStream(oldBook);
+Check(SettingsJson.Read(sameVersion).Choose("chrome.exe").Bindings[Button.B] == previousWeb.Bindings[Button.B],
+    "A current settings file can explicitly retain an old binding");
+
+Console.WriteLine("Passed: immediate web right-click, keyboard composition and preset upgrade.");
 
 static MemoryStream JsonStream(string value) => new(System.Text.Encoding.UTF8.GetBytes(value));
 

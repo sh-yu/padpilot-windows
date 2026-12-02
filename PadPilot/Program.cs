@@ -25,7 +25,11 @@ internal static class Program
 internal sealed class PadPilotContext : ApplicationContext
 {
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 15 };
-    private readonly InputEngine engine = new(new WindowsInput());
+    private readonly WindowsInput desktop;
+    private readonly InputEngine engine;
+    private readonly KeyboardWindow keyboard;
+    private (nint Window, bool Address) keyboardRequest;
+    private bool keyboardPreview;
     private readonly EventWaitHandle openSettings;
     private readonly SettingsWindow window;
     private readonly Icon icon;
@@ -52,8 +56,18 @@ internal sealed class PadPilotContext : ApplicationContext
     public PadPilotContext(EventWaitHandle openSettings, bool startInTray)
     {
         this.openSettings = openSettings;
+        desktop = new(address => keyboardRequest = (ForegroundWindow.Get().Window, address));
+        engine = new(desktop);
+        keyboard = new(desktop.SendText, partial =>
+        {
+            keyboardPreview = false;
+            engine.Suspend();
+            if (partial)
+                tray?.ShowBalloonTip(2500, "PadPilot", "텍스트 일부만 전달됐습니다.", ToolTipIcon.Warning);
+        });
         icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
         window = new(settings, icon, Toggle, Save);
+        window.TestKeyboard += OpenPadKeyboardPreview;
         _ = window.Handle;
 
         menu.Items.Add("설정 열기", null, (_, _) => ShowWindow());
@@ -123,7 +137,7 @@ internal sealed class PadPilotContext : ApplicationContext
         }
 
         var preview = window.IsTesting;
-        if (slot >= 0 && !sessionPause && engine.ToggleRequested(pad) && !preview)
+        if (slot >= 0 && !sessionPause && engine.ToggleRequested(pad) && !preview && !keyboard.Visible)
             Toggle();
 
         if (preview && now >= previewAfter)
@@ -132,15 +146,52 @@ internal sealed class PadPilotContext : ApplicationContext
             window.Preview(slot >= 0 ? pad : (PadState?)null);
         }
 
-        if (slot < 0 || manualPause || fullscreenPause || sessionPause || preview || !activeProfile.OutputsEnabled)
+        var paused = slot < 0 || manualPause || fullscreenPause || sessionPause || preview || !activeProfile.OutputsEnabled;
+        if (keyboard.Visible)
+        {
+            if ((paused && !keyboardPreview) || sessionPause)
+                keyboard.Cancel();
+            else
+                keyboard.Poll(pad, elapsed);
+        }
+        else if (paused)
+        {
             engine.Suspend();
+        }
         else
+        {
             engine.Update(pad, activeProfile, elapsed);
+            if (keyboardRequest.Window != 0)
+                OpenPadKeyboard();
+        }
         UpdateStatus();
+    }
+
+    private void OpenPadKeyboard()
+    {
+        var request = keyboardRequest;
+        keyboardRequest = default;
+        engine.Suspend();
+        if (ForegroundWindow.Get().Window != request.Window)
+            return;
+        if (request.Address && !desktop.TryFocusAddress(request.Window))
+            return;
+        keyboard.Open(request.Window);
+    }
+
+    private void OpenPadKeyboardPreview()
+    {
+        var target = ForegroundWindow.Get().Window;
+        if (target != window.Handle || keyboard.Visible)
+            return;
+        engine.Suspend();
+        keyboardPreview = true;
+        keyboard.Open(target);
     }
 
     private void ShowWindow()
     {
+        keyboard.Cancel();
         window.Show();
         if (window.WindowState == FormWindowState.Minimized)
             window.WindowState = FormWindowState.Normal;
@@ -150,6 +201,7 @@ internal sealed class PadPilotContext : ApplicationContext
     private void Toggle()
     {
         manualPause = !manualPause;
+        keyboard.Cancel();
         engine.Suspend();
         UpdateStatus();
     }
@@ -205,6 +257,7 @@ internal sealed class PadPilotContext : ApplicationContext
             (true, _, _, _) => "Windows 세션 잠김",
             (_, true, _, _) => "제어 일시정지",
             (_, _, true, _) => "전체 화면 · 자동 일시정지",
+            _ when keyboard.Visible => "PadPilot 키보드 사용 중",
             (_, _, _, < 0) => "XInput 게임패드 연결 대기 중",
             _ when window.IsTesting => "입력 테스트 중 · 출력 정지",
             _ when activeProfile?.OutputsEnabled == false => "이 프로필은 입력을 보내지 않음",
@@ -228,6 +281,7 @@ internal sealed class PadPilotContext : ApplicationContext
         window.BeginInvoke(() =>
         {
             sessionPause = e.Reason == SessionSwitchReason.SessionLock;
+            keyboard.Cancel();
             engine.ResetController();
         });
     }
@@ -241,6 +295,7 @@ internal sealed class PadPilotContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         timer.Stop();
+        keyboard.Cancel();
         engine.Suspend();
         tray.Visible = false;
         base.ExitThreadCore();
@@ -256,6 +311,7 @@ internal sealed class PadPilotContext : ApplicationContext
             engine.Suspend();
             tray.Dispose();
             menu.Dispose();
+            keyboard.Dispose();
             window.Dispose();
             icon.Dispose();
         }

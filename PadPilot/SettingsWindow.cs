@@ -4,14 +4,25 @@ namespace PadPilot;
 
 internal sealed class SettingsWindow : Form
 {
-    internal static readonly Color Ink = Color.FromArgb(18, 36, 53);
-    internal static readonly Color Surface = Color.FromArgb(241, 246, 250);
-    internal static readonly Color Accent = Color.FromArgb(13, 92, 105);
-    private readonly Label status = new() { AutoSize = true, ForeColor = Color.FromArgb(218, 235, 240) };
-    private readonly Label saveStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    internal static readonly Color Ink = Color.FromArgb(28, 42, 36);
+    internal static readonly Color Surface = Color.FromArgb(244, 246, 240);
+    internal static readonly Color Accent = Color.FromArgb(31, 96, 68);
+    internal static readonly Color Muted = Color.FromArgb(85, 104, 94);
+    internal static readonly Color Line = Color.FromArgb(221, 229, 222);
+    private static readonly Color Sidebar = Color.FromArgb(21, 39, 32);
+    private static readonly Color SidebarMuted = Color.FromArgb(168, 194, 178);
+    private readonly Label status = new() { AutoSize = true, ForeColor = Muted, Margin = new Padding(1, 2, 0, 0) };
+    private readonly Label profileTitle = new() { Dock = DockStyle.Fill, Height = 42, AutoEllipsis = true };
+    private readonly Label saveStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = Muted };
+    private readonly Bitmap markImage;
+    private readonly Font profileFont;
     private readonly FormButton pauseButton;
     private readonly FormButton saveButton;
-    private readonly ListBox profileList = new() { Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
+    private readonly ListBox profileList = new()
+    {
+        Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None,
+        BackColor = Sidebar, ForeColor = Color.White, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 53
+    };
     private readonly CheckBox autoSwitch = new() { Text = "앱에 따라 자동 전환", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
     private readonly CheckBox startup = new() { Text = "Windows 로그인 시 실행", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
     private readonly ProfileEditor editor = new();
@@ -26,8 +37,8 @@ internal sealed class SettingsWindow : Form
         Text = "PadPilot";
         Icon = icon;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(990, 746);
-        MinimumSize = new Size(760, 535);
+        ClientSize = new Size(1080, 760);
+        MinimumSize = new Size(820, 560);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("맑은 고딕", 10F);
         ForeColor = Ink;
@@ -35,46 +46,49 @@ internal sealed class SettingsWindow : Form
 
         profiles = settings.Profiles.ToList();
         defaultId = settings.Choose(null).Id;
+        markImage = icon.ToBitmap();
+        profileFont = new Font(Font.FontFamily, 10F, FontStyle.Bold);
+        profileTitle.Font = new Font(Font.FontFamily, 25F, FontStyle.Bold);
 
-        var root = Grid(1);
+        var root = Grid(2);
         root.AutoSize = false;
-        root.RowStyles.Add(new(SizeType.AutoSize));
-        root.RowStyles.Add(new(SizeType.Percent, 100));
-        root.RowStyles.Add(new(SizeType.AutoSize));
+        root.ColumnStyles.Add(new(SizeType.Absolute, 238));
+        root.ColumnStyles.Add(new(SizeType.Percent, 100));
         Controls.Add(root);
-
-        var header = Grid(2);
-        header.BackColor = Ink;
-        header.Padding = new Padding(22, 12, 22, 12);
-        header.ColumnStyles.Add(new(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new(SizeType.AutoSize));
-        var title = Heading("PadPilot", 23);
-        title.ForeColor = Color.White;
-        header.Controls.Add(title, 0, 0);
-        header.Controls.Add(status, 0, 1);
-        pauseButton = Command("일시정지", toggle, primary: true);
-        pauseButton.Anchor = AnchorStyles.Right;
-        header.Controls.Add(pauseButton, 1, 0);
-        header.SetRowSpan(pauseButton, 2);
-        root.Controls.Add(header, 0, 0);
-
-        var body = Grid(2);
-        body.AutoSize = false;
-        body.Padding = new Padding(16, 14, 16, 12);
-        body.ColumnStyles.Add(new(SizeType.Absolute, 205));
-        body.ColumnStyles.Add(new(SizeType.Percent, 100));
-        root.Controls.Add(body, 0, 1);
 
         var sidebar = Grid(1);
         sidebar.AutoSize = false;
-        sidebar.Margin = new Padding(0, 0, 12, 0);
+        sidebar.BackColor = Sidebar;
+        sidebar.ForeColor = Color.White;
+        sidebar.Padding = new Padding(18, 21, 18, 19);
+        sidebar.RowStyles.Add(new(SizeType.AutoSize));
         sidebar.RowStyles.Add(new(SizeType.AutoSize));
         sidebar.RowStyles.Add(new(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new(SizeType.AutoSize));
         sidebar.RowStyles.Add(new(SizeType.AutoSize));
         sidebar.RowStyles.Add(new(SizeType.AutoSize));
-        sidebar.Controls.Add(Heading("프로필"), 0, 0);
+        root.Controls.Add(sidebar, 0, 0);
+
+        var brand = Grid(2);
+        brand.Margin = new Padding(1, 0, 0, 27);
+        var mark = new PictureBox
+        {
+            Image = markImage, Size = new Size(32, 32), SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        brand.Controls.Add(mark, 0, 0);
+        var name = Heading("PadPilot", 17F);
+        name.ForeColor = Color.White;
+        name.Margin = Padding.Empty;
+        brand.Controls.Add(name, 1, 0);
+        sidebar.Controls.Add(brand, 0, 0);
+
+        var listTitle = Heading("프로필", 10F);
+        listTitle.ForeColor = SidebarMuted;
+        listTitle.Margin = new Padding(7, 0, 0, 9);
+        sidebar.Controls.Add(listTitle, 0, 1);
         profileList.AccessibleName = "프로필 목록";
+        profileList.DrawItem += DrawProfile;
         profileList.SelectedIndexChanged += (_, _) =>
         {
             if (loading || profileList.SelectedItem is not ProfileEntry entry)
@@ -82,40 +96,66 @@ internal sealed class SettingsWindow : Form
             CaptureDraft();
             Open(entry.Id);
         };
-        sidebar.Controls.Add(profileList, 0, 1);
+        sidebar.Controls.Add(profileList, 0, 2);
 
         var profileTools = Grid(2);
+        profileTools.AutoSize = false;
+        profileTools.Height = 114;
+        profileTools.Dock = DockStyle.Top;
+        for (var row = 0; row < 3; row++)
+            profileTools.RowStyles.Add(new(SizeType.Absolute, 38));
+        profileTools.Margin = new Padding(0, 10, 0, 17);
         profileTools.ColumnStyles.Add(new(SizeType.Percent, 50));
         profileTools.ColumnStyles.Add(new(SizeType.Percent, 50));
-        profileTools.Controls.Add(Command("추가", AddProfile), 0, 0);
-        profileTools.Controls.Add(Command("복제", Duplicate), 1, 0);
-        profileTools.Controls.Add(Command("가져오기", Import), 0, 1);
-        profileTools.Controls.Add(Command("내보내기", Export), 1, 1);
-        profileTools.Controls.Add(Command("삭제", RemoveProfile), 0, 2);
-        sidebar.Controls.Add(profileTools, 0, 2);
-        sidebar.Controls.Add(autoSwitch, 0, 3);
-        sidebar.Controls.Add(startup, 0, 4);
-        body.Controls.Add(sidebar, 0, 0);
-        body.Controls.Add(editor, 1, 0);
+        profileTools.Controls.Add(SideCommand("+  추가", AddProfile), 0, 0);
+        profileTools.Controls.Add(SideCommand("복제", Duplicate), 1, 0);
+        profileTools.Controls.Add(SideCommand("가져오기", Import), 0, 1);
+        profileTools.Controls.Add(SideCommand("내보내기", Export), 1, 1);
+        profileTools.Controls.Add(SideCommand("삭제", RemoveProfile), 0, 2);
+        sidebar.Controls.Add(profileTools, 0, 3);
+        sidebar.Controls.Add(autoSwitch, 0, 4);
+        sidebar.Controls.Add(startup, 0, 5);
+
+        var workspace = Grid(1);
+        workspace.AutoSize = false;
+        workspace.Padding = new Padding(27, 18, 27, 14);
+        workspace.RowStyles.Add(new(SizeType.AutoSize));
+        workspace.RowStyles.Add(new(SizeType.Percent, 100));
+        workspace.RowStyles.Add(new(SizeType.AutoSize));
+        root.Controls.Add(workspace, 1, 0);
+
+        var header = Grid(2);
+        header.Margin = new Padding(0, 0, 0, 13);
+        header.ColumnStyles.Add(new(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new(SizeType.AutoSize));
+        header.Controls.Add(profileTitle, 0, 0);
+        header.Controls.Add(status, 0, 1);
+        pauseButton = Command("일시정지", toggle);
+        pauseButton.Anchor = AnchorStyles.Right;
+        header.Controls.Add(pauseButton, 1, 0);
+        header.SetRowSpan(pauseButton, 2);
+        workspace.Controls.Add(header, 0, 0);
+        workspace.Controls.Add(editor, 0, 1);
 
         var footer = Grid(2);
-        footer.BackColor = Color.White;
-        footer.Padding = new Padding(22, 8, 22, 8);
+        footer.Padding = new Padding(0, 11, 0, 0);
         footer.ColumnStyles.Add(new(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new(SizeType.AutoSize));
-        saveStatus.Text = "두 스틱을 동시에 눌러 제어를 일시정지하거나 다시 시작합니다.";
+        saveStatus.Text = "L3 + R3  제어 일시정지 / 재개";
         footer.Controls.Add(saveStatus, 0, 0);
         saveButton = Command("변경 저장", () => Save(save), primary: true);
-        saveButton.MinimumSize = new Size(112, 38);
+        saveButton.MinimumSize = new Size(115, 38);
         saveButton.Enabled = false;
         footer.Controls.Add(saveButton, 1, 0);
-        root.Controls.Add(footer, 0, 2);
+        workspace.Controls.Add(footer, 0, 2);
 
         autoSwitch.Checked = settings.AutoSwitch;
         startup.Checked = settings.StartWithWindows;
         autoSwitch.CheckedChanged += (_, _) => MarkDirty();
         startup.CheckedChanged += (_, _) => MarkDirty();
         editor.Changed += MarkDirty;
+        editor.RestoreWeb += RestoreWebBindings;
+        editor.TestKeyboard += () => TestKeyboard?.Invoke();
         editor.SetDefault += () =>
         {
             CaptureDraft();
@@ -128,6 +168,8 @@ internal sealed class SettingsWindow : Form
         };
         RefreshProfiles(settings.Profiles.Any(profile => profile.Id == Profile.WebId) ? Profile.WebId : defaultId);
     }
+
+    public event Action? TestKeyboard;
 
     public bool IsTesting => Visible && ContainsFocus && editor.IsTesting;
 
@@ -172,7 +214,9 @@ internal sealed class SettingsWindow : Form
     private void Open(Guid id, bool applicationsTab = false)
     {
         editing = id;
-        editor.LoadProfile(profiles.First(profile => profile.Id == id), id == defaultId);
+        var profile = profiles.First(profile => profile.Id == id);
+        profileTitle.Text = Entry(profile).Name;
+        editor.LoadProfile(profile, id == defaultId);
         if (applicationsTab)
             editor.OpenApplications();
     }
@@ -189,8 +233,13 @@ internal sealed class SettingsWindow : Form
         Open(select, applicationsTab);
     }
 
-    private ProfileEntry Entry(Profile profile) => new(profile.Id,
-        (string.IsNullOrWhiteSpace(profile.Name) ? "(이름 없음)" : profile.Name) + (profile.Id == defaultId ? "  · 기본" : ""));
+    private ProfileEntry Entry(Profile profile)
+    {
+        var name = string.IsNullOrWhiteSpace(profile.Name) ? "(이름 없음)" : profile.Name;
+        var detail = profile.Id == defaultId ? "기본 프로필" :
+            profile.Applications.Length > 0 ? $"연결된 앱 {profile.Applications.Length}개" : "수동 선택";
+        return new(profile.Id, name, detail);
+    }
 
     private void AddProfile()
     {
@@ -324,6 +373,8 @@ internal sealed class SettingsWindow : Form
                 AutoSwitch = autoSwitch.Checked,
                 StartWithWindows = startup.Checked
             });
+            if (editing is Guid activeId)
+                profileTitle.Text = profiles.First(profile => profile.Id == activeId).Name.Trim();
             dirty = false;
             saveButton.Enabled = false;
             saveStatus.Text = "변경 내용을 저장했습니다.";
@@ -354,6 +405,72 @@ internal sealed class SettingsWindow : Form
         Text = "PadPilot · 저장되지 않은 변경";
     }
 
+    private void RestoreWebBindings()
+    {
+        CaptureDraft();
+        var index = profiles.FindIndex(profile => profile.Id == editing);
+        if (index < 0 || profiles[index].Id != Profile.WebId)
+            return;
+        if (MessageBox.Show(this, "웹 추천 프리셋의 버튼 배치를 적용할까요? 스틱 설정과 앱 연결은 유지됩니다.",
+            "추천 버튼 적용", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        profiles[index] = profiles[index] with { Bindings = Profile.Web().Bindings };
+        Open(profiles[index].Id);
+        MarkDirty();
+    }
+
+    private void DrawProfile(object? sender, DrawItemEventArgs args)
+    {
+        if (args.Index < 0)
+            return;
+        var entry = (ProfileEntry)profileList.Items[args.Index];
+        var selected = (args.State & DrawItemState.Selected) != 0;
+        using var background = new SolidBrush(Sidebar);
+        args.Graphics.FillRectangle(background, args.Bounds);
+        if (selected)
+        {
+            var card = Rectangle.Inflate(args.Bounds, -1, -3);
+            using var brush = new SolidBrush(Color.FromArgb(41, 70, 59));
+            using var shape = new System.Drawing.Drawing2D.GraphicsPath();
+            shape.AddRoundedRectangle(card, new Size(8, 8));
+            args.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            args.Graphics.FillPath(brush, shape);
+            using var accent = new SolidBrush(Color.FromArgb(179, 237, 195));
+            args.Graphics.FillRectangle(accent, card.Left + 1, card.Top + 10, 3, card.Height - 20);
+        }
+
+        var title = new Rectangle(args.Bounds.Left + 13, args.Bounds.Top + 7, args.Bounds.Width - 21, 22);
+        var subtitle = new Rectangle(title.X, title.Bottom, title.Width, 19);
+        const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+        TextRenderer.DrawText(args.Graphics, entry.Name, profileFont, title,
+            selected ? Color.White : Color.FromArgb(230, 241, 233), flags);
+        TextRenderer.DrawText(args.Graphics, entry.Detail, Font, subtitle, SidebarMuted, flags);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            markImage.Dispose();
+            profileFont.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private static FormButton SideCommand(string name, Action action)
+    {
+        var button = Command(name, action);
+        button.Dock = DockStyle.Fill;
+        button.Margin = new Padding(2);
+        button.ForeColor = Color.FromArgb(230, 244, 234);
+        button.BackColor = Color.FromArgb(35, 58, 50);
+        button.FlatAppearance.BorderColor = Color.FromArgb(60, 84, 75);
+        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(50, 78, 66);
+        return button;
+    }
+
     internal static TableLayoutPanel Grid(int columns) => new()
     {
         AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = columns,
@@ -368,20 +485,24 @@ internal sealed class SettingsWindow : Form
 
     internal static FormButton Command(string name, Action action, bool primary = false)
     {
-        var button = new FormButton { Text = name, AutoSize = true, MinimumSize = new Size(78, 34) };
+        var button = new FormButton
+        {
+            Text = name, AutoSize = true, MinimumSize = new Size(82, 34), FlatStyle = FlatStyle.Flat,
+            BackColor = primary ? Accent : Color.White, ForeColor = primary ? Color.White : Ink
+        };
+        button.FlatAppearance.BorderColor = Line;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(23, 78, 55) : Surface;
         if (primary)
         {
-            button.BackColor = Accent;
-            button.ForeColor = Color.White;
-            button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderSize = 0;
+            button.EnabledChanged += (_, _) => button.BackColor = button.Enabled ? Accent : Line;
         }
         button.Click += (_, _) => action();
         return button;
     }
 
-    private sealed record ProfileEntry(Guid Id, string Label)
+    private sealed record ProfileEntry(Guid Id, string Name, string Detail)
     {
-        public override string ToString() => Label;
+        public override string ToString() => Name;
     }
 }
