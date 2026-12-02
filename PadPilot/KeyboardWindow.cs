@@ -40,7 +40,7 @@ internal sealed class KeyboardWindow : Form
         this.closed = closed;
         Text = "PadPilot 가상 키보드";
         AccessibleName = Text;
-        Font = new Font("맑은 고딕", 10F);
+        Font = new Font("맑은 고딕", 9F);
         BackColor = PanelColor;
         ForeColor = Color.White;
         FormBorderStyle = FormBorderStyle.None;
@@ -93,8 +93,8 @@ internal sealed class KeyboardWindow : Form
         tools.Controls.Add(shiftButton, 1, 0);
         tools.Controls.Add(Key("LB  공백", () => Insert(' ')), 2, 0);
         tools.Controls.Add(Key("X  지우기", Backspace), 3, 0);
-        tools.Controls.Add(Key("보기  입력", () => Commit(false)), 4, 0);
-        tools.Controls.Add(Key("메뉴  입력 ↵", () => Commit(true)), 5, 0);
+        tools.Controls.Add(Key("보기 전송", () => Commit(false)), 4, 0);
+        tools.Controls.Add(Key("메뉴 ↵", () => Commit(true)), 5, 0);
         tools.Controls.Add(Key("B  닫기", Cancel), 6, 0);
         body.Controls.Add(tools, 0, 3);
         body.Controls.Add(message, 0, 4);
