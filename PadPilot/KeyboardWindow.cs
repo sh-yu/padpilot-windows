@@ -282,8 +282,7 @@ internal sealed class KeyboardWindow : Form
     private void RenderText()
     {
         var value = text.ToString();
-        preview.ForeColor = value.Length == 0 ? MutedColor : Color.White;
-        preview.Text = value.Length == 0 ? "짧은 문구 입력" : VisibleText(value);
+        preview.Text = VisibleText(value);
         preview.AccessibleDescription = value;
         message.Text = "방향 패드 / 왼쪽 스틱  이동     A  선택";
     }
